@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Twinhand
+{
+    // Självtest:  <program>.exe --prov <resultatfil>
+    // 1) sparar och läser ett makro med alla sorters steg, 2) spelar upp klick och text i ett eget provfönster,
+    // 3) flyttar fönstret och kontrollerar att klicket följer med, 4) spelar in tangenttryck.
+    public static class Prov
+    {
+        public static int Kor(string utfil)
+        {
+            var rader = new List<string>(); bool ok = true;
+            Action<bool, string> kolla = (v, t) => { lock (rader) rader.Add((v ? "OK   " : "FEL  ") + t); if (!v) ok = false; };
+
+            try { Fil(kolla); } catch (Exception e) { kolla(false, "fil: " + e.Message); }
+
+            var f = new Form { Text = Sprak.Namn + "-provfönster", StartPosition = FormStartPosition.Manual, Location = new Point(160, 160), ClientSize = new Size(420, 200), TopMost = true };
+            var tb = new TextBox { Location = new Point(20, 20), Width = 360 };
+            var btn = new Button { Location = new Point(20, 70), Size = new Size(160, 50), Text = "Klicka" };
+            int klick = 0; btn.Click += delegate { klick++; };
+            f.Controls.Add(tb); f.Controls.Add(btn);
+            f.Show(); Application.DoEvents();
+
+            var arbete = new Thread(() =>
+            {
+                try { Uppspelning(f, tb, btn, () => klick, kolla); } catch (Exception e) { kolla(false, "uppspelning: " + e.Message); }
+                try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
+            }) { IsBackground = true };
+            arbete.Start();
+            var slut = DateTime.UtcNow.AddSeconds(60);
+            while (arbete.IsAlive && DateTime.UtcNow < slut) { Application.DoEvents(); Thread.Sleep(5); }
+            if (arbete.IsAlive) kolla(false, "självtestet tog för lång tid");
+            f.Close();
+
+            rader.Add(ok ? "SELFTEST OK" : "SELFTEST FAILED");
+            File.WriteAllLines(utfil, rader.ToArray());
+            return ok ? 0 : 1;
+        }
+
+        static void Fil(Action<bool, string> kolla)
+        {
+            var m = new Makrot { Upprepa = 3, Hastighet = 2, FoljFonster = false };
+            m.Steg.Add(new Steg { Typ = StegTyp.Tangent, Vk = 0x41, Scan = 0x1E, Upp = false, Fordrojning = 10 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Tangent, Vk = 0x25, Scan = 0x4B, Utokad = true, Upp = true, Fordrojning = 20 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Musknapp, Knapp = Knapp.Hoger, X = -5, Y = 40, Fordrojning = 30, HarFonster = true, FProcess = "app", FKlass = "Kl\tass", FTitel = "Titel med \\ och\nrad", RelX = 7, RelY = 8 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Flytta, X = 1, Y = 2, Fordrojning = 40 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Hjul, Hjul = -240, Horisontell = true, X = 3, Y = 4, Fordrojning = 50 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Text, Text = "Hej\tåäö\n\\n", Fordrojning = 60 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Paus, Fordrojning = 1500 });
+            var text = m.TillText();
+            var tillbaka = Makrot.FranText(text);
+            kolla(tillbaka.TillText() == text && tillbaka.Steg.Count == 7 && tillbaka.Steg[5].Text == "Hej\tåäö\n\\n" && tillbaka.Steg[2].FTitel == "Titel med \\ och\nrad" && tillbaka.Upprepa == 3 && !tillbaka.FoljFonster,
+                "spara och läsa makrofil (" + tillbaka.Steg.Count + " steg)");
+            var utan = Makrot.FranText(text); utan.TaBortMusrorelser();
+            kolla(utan.Steg.Count == 6 && utan.Steg[3].Typ == StegTyp.Hjul && utan.Steg[3].Fordrojning == 90, "ta bort musrörelser behåller väntetiden");
+        }
+
+        static Point Mitt(Control c) { return (Point)c.Invoke((Func<Point>)(() => c.PointToScreen(new Point(c.Width / 2, c.Height / 2)))); }
+
+        static Steg Klick(Point p, bool upp, Form f)
+        {
+            var s = new Steg { Typ = StegTyp.Musknapp, Knapp = Knapp.Vanster, Upp = upp, X = p.X, Y = p.Y, Fordrojning = 60 };
+            f.Invoke((Action)(() =>
+            {
+                Win32.RECT r; Win32.GetWindowRect(f.Handle, out r);
+                s.HarFonster = true; s.FProcess = Process.GetCurrentProcess().ProcessName; s.FKlass = Win32.Klass(f.Handle); s.FTitel = f.Text;
+                s.RelX = p.X - r.Left; s.RelY = p.Y - r.Top;
+            }));
+            return s;
+        }
+
+        static void Uppspelning(Form f, TextBox tb, Button btn, Func<int> klick, Action<bool, string> kolla)
+        {
+            Thread.Sleep(400);
+            f.Invoke((Action)(() => { f.Activate(); Win32.SetForegroundWindow(f.Handle); }));
+            var ptb = Mitt(tb); var pbtn = Mitt(btn);
+            var m = new Makrot { Upprepa = 1, Hastighet = 1, FoljFonster = true };
+            m.Steg.Add(Klick(ptb, false, f)); m.Steg.Add(Klick(ptb, true, f));
+            m.Steg.Add(new Steg { Typ = StegTyp.Text, Text = "Hej åäö 123", Fordrojning = 50 });
+            m.Steg.Add(Klick(pbtn, false, f)); m.Steg.Add(Klick(pbtn, true, f));
+            m.Steg.Add(Klick(pbtn, false, f)); m.Steg.Add(Klick(pbtn, true, f));
+            var u = new Uppspelare();
+            kolla(u.KorNu(m), "uppspelningen gick utan fel");
+            Thread.Sleep(300);
+            var text = (string)tb.Invoke((Func<string>)(() => tb.Text));
+            kolla(text == "Hej åäö 123", "text inskriven i textrutan (\"" + text + "\")");
+            kolla(klick() == 2, "två klick på knappen (" + klick() + ")");
+
+            // Flytta fönstret åt vänster – det inspelade klicket ska följa med. Den gamla platsen ligger då på en tom yta i samma fönster.
+            var gammal = Klick(pbtn, false, f); var gammalUpp = Klick(pbtn, true, f);
+            f.Invoke((Action)(() => f.Location = new Point(f.Left - 150, f.Top)));
+            Thread.Sleep(300);
+            var m2 = new Makrot { FoljFonster = true }; m2.Steg.Add(gammal); m2.Steg.Add(gammalUpp);
+            u.KorNu(m2); Thread.Sleep(300);
+            kolla(klick() == 3, "klicket följde med när fönstret flyttades (" + klick() + ")");
+            var m3 = new Makrot { FoljFonster = false }; m3.Steg.Add(gammal.Kopia()); m3.Steg.Add(gammalUpp.Kopia());
+            u.KorNu(m3); Thread.Sleep(300);
+            kolla(klick() == 3, "utan \"följ fönstret\" hamnar klicket på den gamla platsen (" + klick() + ")");
+        }
+
+        static void Inspelning(Form f, Action<bool, string> kolla)
+        {
+            var insp = new Inspelare { MedMusrorelser = false };
+            f.Invoke((Action)insp.Starta);
+            Thread.Sleep(200);
+            Skicka(0x51, false); Thread.Sleep(30); Skicka(0x51, true); Thread.Sleep(30);  // Q
+            Skicka(0x10, false); Skicka(0x57, false); Skicka(0x57, true); Skicka(0x10, true); // Skift+W
+            Win32.Tangent(0x45, 0x12, false, false); Win32.Tangent(0x45, 0x12, false, true); // E från "oss själva" ska inte spelas in
+            Thread.Sleep(300);
+            var steg = (List<Steg>)f.Invoke((Func<List<Steg>>)insp.Stoppa);
+            var vk = string.Join(",", steg.Select(s => s.Vk.ToString("X") + (s.Upp ? "u" : "d")));
+            kolla(vk == "51d,51u,A0d,57d,57u,A0u", "inspelning av tangenttryck (" + vk + ")");
+        }
+
+        static void Skicka(ushort vk, bool upp)
+        {
+            var i = new Win32.INPUT { type = Win32.INPUT_KEYBOARD };
+            i.u.ki = new Win32.KEYBDINPUT { wVk = vk, wScan = (ushort)Win32.MapVirtualKey(vk, 0), dwFlags = upp ? Win32.KEYEVENTF_KEYUP : 0 };
+            Win32.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(Win32.INPUT)));
+        }
+    }
+}

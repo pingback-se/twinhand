@@ -1,0 +1,81 @@
+name: Bygg
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bygg:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bygg Twinhand.exe
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File build.ps1
+
+      # Självtestet sparar och läser en makrofil, spelar upp klick och text i ett eget provfönster,
+      # kontrollerar att klicket följer ett flyttat fönster och spelar in tangenttryck.
+      - name: Självtest
+        shell: powershell
+        run: |
+          $p = Start-Process dist\Twinhand.exe -ArgumentList '--prov', "$env:RUNNER_TEMP\prov.txt" -PassThru -Wait
+          Get-Content "$env:RUNNER_TEMP\prov.txt"
+          if ($p.ExitCode -ne 0) { throw "Självtestet misslyckades ($($p.ExitCode))" }
+
+      - name: Röktest (start, en instans i taget)
+        shell: powershell
+        run: |
+          $a = Start-Process dist\Twinhand.exe -PassThru
+          Start-Sleep 4
+          if ($a.HasExited) { throw 'Twinhand avslutades direkt' }
+          $b = Start-Process dist\Twinhand.exe -PassThru
+          if (-not $b.WaitForExit(10000)) { throw 'Andra instansen avslutade sig inte' }
+          Stop-Process -Id $a.Id -Force
+          Write-Host 'Röktestet gick igenom.'
+
+      - uses: actions/upload-artifact@v4
+        id: artefakt
+        with:
+          name: Twinhand-osignerad
+          path: |
+            dist/Twinhand.exe
+            dist/SHA256SUMS.txt
+
+  # En tagg v* blir en GitHub-release med filen som byggdes och provades ovan.
+  slapp:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bygg
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Twinhand-osignerad
+          path: dist
+      - name: Skapa release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Twinhand.exe dist/SHA256SUMS.txt \
+            --title "Twinhand ${GITHUB_REF_NAME#v}" --notes-file .github/release-text.md
+
+      # Signering via SignPath Foundation – aktiveras när ansökan är godkänd.
+      # - name: Signera
+      #   uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: "<från SignPath>"
+      #     project-slug: "twinhand"
+      #     signing-policy-slug: "release-signing"
+      #     github-artifact-id: ${{ steps.artefakt.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: signerad

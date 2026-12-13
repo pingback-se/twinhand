@@ -1,0 +1,12 @@
+# Ändringar
+
+## 1.0.0 – 2026-12-13
+
+Första versionen.
+
+- Spela in mus och tangentbord (Ctrl+Skift+Alt+R), spela upp (P) och stoppa (S).
+- Upprepa ett visst antal gånger eller tills du stoppar, hastighet 0,25–10×.
+- Klick följer fönstret om det har flyttats.
+- Redigera steg: väntetider, ta bort, flytta, lägg till text, paus och tangentkombinationer, ta bort alla musrörelser.
+- Spara och öppna makron som textfiler (`.twinhand`), dra och släpp.
+- Svenska och engelska efter Windows språk.

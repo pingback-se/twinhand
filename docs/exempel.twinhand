@@ -1,0 +1,14 @@
+# Twinhand 1
+alternativ	upprepa=5	hastighet=1	folj=1
+300	knapp	Vanster	ned	640	412	fonster	EXCEL	XLMAIN	Ordrar.xlsx - Excel	212	188
+70	knapp	Vanster	upp	640	412	fonster	EXCEL	XLMAIN	Ordrar.xlsx - Excel	212	188
+250	tangent	162	29	0	ned
+40	tangent	67	46	0	ned
+60	tangent	67	46	0	upp
+30	tangent	162	29	0	upp
+400	knapp	Vanster	ned	1210	300	fonster	chrome	Chrome_WidgetWin_1	Kundregister	330	140
+80	knapp	Vanster	upp	1210	300	fonster	chrome	Chrome_WidgetWin_1	Kundregister	330	140
+200	text	Levererad\n
+1000	paus
+180	tangent	40	80	1	ned
+50	tangent	40	80	1	upp

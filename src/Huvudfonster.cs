@@ -1,0 +1,476 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Twinhand
+{
+    public class Huvudfonster : Form
+    {
+        public static readonly Color Bg = Color.FromArgb(20, 17, 15), Kort = Color.FromArgb(33, 28, 25), Linje = Color.FromArgb(58, 50, 44),
+            Ink = Color.FromArgb(250, 240, 230), Mjuk = Color.FromArgb(176, 160, 146), Rod = Color.FromArgb(255, 99, 72), Bärnsten = Color.FromArgb(255, 190, 80);
+
+        readonly Inspelare inspelare = new Inspelare();
+        readonly Uppspelare uppspelare = new Uppspelare();
+        Snabbtangenter tangenter;
+        readonly NotifyIcon ikon = new NotifyIcon();
+
+        Makrot makro = new Makrot();
+        string fil;
+        bool andrad;
+        bool aterstallEfterSpel;
+
+        Knappen inspelning, spela, stopp;
+        NumericUpDown upprepa;
+        ComboBox hastighet;
+        CheckBox musrorelser, folj;
+        DataGridView lista;
+        Label status, tangentrad;
+
+        static readonly double[] Hastigheter = { 0.25, 0.5, 1, 2, 4, 10 };
+
+        public Huvudfonster()
+        {
+            Text = Sprak.Namn; BackColor = Bg; ForeColor = Ink; Font = new Font("Segoe UI", 9.5f);
+            AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
+            StartPosition = FormStartPosition.Manual; KeyPreview = true;
+            MinimumSize = new Size(700, 520); ClientSize = new Size(780, 640);
+            try { Icon = Program.Ikon(); } catch { }
+
+            Bygg();
+            VisaMakro();
+
+            ikon.Icon = Icon; ikon.Text = Sprak.Namn; ikon.Visible = true;
+            ikon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) VisaFonster(); };
+            var meny = new ContextMenuStrip();
+            meny.Items.Add(Sprak.S("Visa", "Show"), null, delegate { VisaFonster(); });
+            meny.Items.Add(Sprak.S("Spela in / stoppa", "Record / stop"), null, delegate { VaxlaInspelning(); });
+            meny.Items.Add(Sprak.S("Spela upp", "Play"), null, delegate { Spela(); });
+            meny.Items.Add(Sprak.S("Stoppa", "Stop"), null, delegate { Stoppa(); });
+            meny.Items.Add(new ToolStripSeparator());
+            meny.Items.Add(Sprak.S("Avsluta", "Exit"), null, delegate { Close(); });
+            ikon.ContextMenuStrip = meny;
+
+            inspelare.Andrat += () => { if (inspelare.Antal % 25 == 1) BeginInvoke((Action)UppdateraIkon); };
+            int senastVisad = -1;
+            uppspelare.Framsteg += (i, varv) =>
+            {
+                if (i == senastVisad) return; senastVisad = i;
+                try { BeginInvoke((Action)(() => VisaFramsteg(i, varv))); } catch { }
+            };
+            uppspelare.Klar += (stoppad, fel) => { try { BeginInvoke((Action)(() => SpelKlart(stoppad, fel))); } catch { } };
+
+            Load += delegate
+            {
+                var yta = Screen.FromPoint(Cursor.Position).WorkingArea;
+                Height = Math.Min(Height, yta.Height - 20);
+                Location = new Point(yta.Left + (yta.Width - Width) / 2, yta.Top + Math.Max(10, (yta.Height - Height) / 2));
+                tangenter = new Snabbtangenter();
+                tangenter.Registrera(Keys.R, "R", VaxlaInspelning);
+                tangenter.Registrera(Keys.P, "P", Spela);
+                tangenter.Registrera(Keys.S, "S", Stoppa);
+                if (tangenter.Misslyckade.Count > 0)
+                    status.Text = Sprak.S("Upptagna kortkommandon (används av ett annat program): ", "Shortcuts taken by another program: ") + Snabbtangenter.BasText + "+" + string.Join(", ", tangenter.Misslyckade);
+            };
+        }
+
+        // ---------- gränssnittet ----------
+
+        void Bygg()
+        {
+            var huvud = new Panel { Dock = DockStyle.Top, Height = 74, BackColor = Bg };
+            huvud.Paint += (s, e) =>
+            {
+                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                try { g.DrawIcon(new Icon(Program.Ikon(), 48, 48), new Rectangle(20, 14, 46, 46)); } catch { }
+                TextRenderer.DrawText(g, Sprak.Namn, new Font("Segoe UI Semibold", 17f), new Point(76, 12), Ink);
+                TextRenderer.DrawText(g, Sprak.S("Spela in mus och tangentbord – spela upp hur många gånger du vill.", "Record mouse and keyboard – play it back as many times as you like."),
+                    Font, new Point(78, 44), Mjuk);
+            };
+
+            var verktyg = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(16, 8, 16, 0), BackColor = Bg, WrapContents = false };
+            inspelning = new Knappen("●  " + Sprak.S("Spela in", "Record"), Rod, Color.White) { Width = 150 };
+            spela = new Knappen("▶  " + Sprak.S("Spela upp", "Play"), Bärnsten, Color.FromArgb(30, 20, 10)) { Width = 150 };
+            stopp = new Knappen("■  " + Sprak.S("Stoppa", "Stop"), Kort, Ink) { Width = 120 };
+            inspelning.Click += delegate { VaxlaInspelning(); };
+            spela.Click += delegate { Spela(); };
+            stopp.Click += delegate { Stoppa(); };
+            var mellan = new Panel { Width = 20, Height = 1 };
+            var ny = new Knappen(Sprak.S("Ny", "New"), Kort, Ink) { Width = 70 };
+            var oppna = new Knappen(Sprak.S("Öppna…", "Open…"), Kort, Ink) { Width = 90 };
+            var spara = new Knappen(Sprak.S("Spara", "Save"), Kort, Ink) { Width = 80 };
+            ny.Click += delegate { if (FragaSpara()) { makro = new Makrot(); fil = null; andrad = false; VisaMakro(); } };
+            oppna.Click += delegate { Oppna(); };
+            spara.Click += delegate { Spara(false); };
+            verktyg.Controls.AddRange(new Control[] { inspelning, spela, stopp, mellan, ny, oppna, spara });
+
+            var val = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(18, 10, 16, 0), BackColor = Bg, WrapContents = false };
+            upprepa = new NumericUpDown { Minimum = 0, Maximum = 99999, Value = 1, Width = 70, BackColor = Kort, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle };
+            upprepa.ValueChanged += delegate { makro.Upprepa = (int)upprepa.Value; andrad = true; UppdateraStatus(); };
+            hastighet = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80, BackColor = Kort, ForeColor = Ink, FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed };
+            hastighet.DrawItem += (s, e) =>
+            {
+                bool vald = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+                using (var b = new SolidBrush(vald ? Color.FromArgb(92, 52, 40) : Kort)) e.Graphics.FillRectangle(b, e.Bounds);
+                if (e.Index >= 0) TextRenderer.DrawText(e.Graphics, hastighet.Items[e.Index].ToString(), hastighet.Font, e.Bounds, Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            };
+            foreach (var h in Hastigheter) hastighet.Items.Add(h.ToString("0.##") + "×");
+            hastighet.SelectedIndexChanged += delegate { makro.Hastighet = Hastigheter[Math.Max(0, hastighet.SelectedIndex)]; andrad = true; UppdateraStatus(); };
+            musrorelser = new CheckBox { Text = Sprak.S("Spela in musrörelser", "Record mouse moves"), Checked = true, AutoSize = true, ForeColor = Ink, Margin = new Padding(18, 3, 0, 0) };
+            musrorelser.CheckedChanged += delegate { inspelare.MedMusrorelser = musrorelser.Checked; };
+            folj = new CheckBox { Text = Sprak.S("Klick följer fönstret", "Clicks follow the window"), Checked = true, AutoSize = true, ForeColor = Ink, Margin = new Padding(14, 3, 0, 0) };
+            folj.CheckedChanged += delegate { makro.FoljFonster = folj.Checked; andrad = true; };
+            var tips = new ToolTip();
+            tips.SetToolTip(folj, Sprak.S("Har fönstret flyttats sedan inspelningen hamnar klicket ändå rätt i fönstret.", "If the window has moved since recording, the click still lands in the right place in it."));
+            tips.SetToolTip(upprepa, Sprak.S("0 = om och om igen tills du stoppar", "0 = repeat until you stop"));
+            val.Controls.AddRange(new Control[] { Etikett(Sprak.S("Upprepa", "Repeat")), upprepa, Etikett(Sprak.S("gånger   Hastighet", "times   Speed")), hastighet, musrorelser, folj });
+
+            lista = new DataGridView
+            {
+                Dock = DockStyle.Fill, BackgroundColor = Kort, BorderStyle = BorderStyle.None, GridColor = Linje,
+                RowHeadersVisible = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = true, EnableHeadersVisualStyles = false,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing, ColumnHeadersHeight = 30, ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, VirtualMode = true, EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2
+            };
+            lista.DefaultCellStyle.BackColor = Kort; lista.DefaultCellStyle.ForeColor = Ink;
+            lista.DefaultCellStyle.SelectionBackColor = Color.FromArgb(92, 52, 40); lista.DefaultCellStyle.SelectionForeColor = Color.White;
+            lista.ColumnHeadersDefaultCellStyle.BackColor = Bg; lista.ColumnHeadersDefaultCellStyle.ForeColor = Mjuk;
+            lista.ColumnHeadersDefaultCellStyle.SelectionBackColor = Bg;
+            lista.RowTemplate.Height = 24;
+            lista.Columns.Add(new DataGridViewTextBoxColumn { Name = "nr", HeaderText = "#", Width = 56, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable });
+            lista.Columns.Add(new DataGridViewTextBoxColumn { Name = "vanta", HeaderText = Sprak.S("Vänta (ms)", "Wait (ms)"), Width = 96, SortMode = DataGridViewColumnSortMode.NotSortable });
+            lista.Columns.Add(new DataGridViewTextBoxColumn { Name = "steg", HeaderText = Sprak.S("Steg", "Step"), AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable });
+            lista.Columns[0].DefaultCellStyle.ForeColor = Mjuk;
+            lista.Columns[1].DefaultCellStyle.ForeColor = Bärnsten;
+            lista.CellValueNeeded += (s, e) =>
+            {
+                if (e.RowIndex >= makro.Steg.Count) return;
+                var st = makro.Steg[e.RowIndex];
+                e.Value = e.ColumnIndex == 0 ? (object)(e.RowIndex + 1) : e.ColumnIndex == 1 ? (object)st.Fordrojning : st.Beskrivning();
+            };
+            lista.CellValuePushed += (s, e) =>
+            {
+                int v;
+                if (e.ColumnIndex == 1 && e.RowIndex < makro.Steg.Count && int.TryParse(Convert.ToString(e.Value), out v) && v >= 0)
+                {
+                    foreach (var i in ValdaRader().Concat(new[] { e.RowIndex }).Distinct()) makro.Steg[i].Fordrojning = v;
+                    andrad = true; lista.Invalidate(); UppdateraStatus();
+                }
+            };
+            lista.DataError += (s, e) => { e.ThrowException = false; };
+            lista.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 2) AndraSteg(e.RowIndex); };
+            lista.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && !lista.IsCurrentCellInEditMode) { TaBort(); e.Handled = true; } };
+
+            var listram = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18, 6, 18, 6), BackColor = Bg };
+            listram.Controls.Add(lista);
+
+            var redigera = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(16, 4, 16, 0), BackColor = Bg, WrapContents = false };
+            var taBort = new Knappen(Sprak.S("Ta bort", "Delete"), Kort, Ink) { Width = 84 };
+            var upp = new Knappen("↑", Kort, Ink) { Width = 40 };
+            var ned = new Knappen("↓", Kort, Ink) { Width = 40 };
+            var text = new Knappen(Sprak.S("+ Text…", "+ Text…"), Kort, Ink) { Width = 84 };
+            var paus = new Knappen(Sprak.S("+ Paus…", "+ Pause…"), Kort, Ink) { Width = 88 };
+            var tangent = new Knappen(Sprak.S("+ Tangent…", "+ Key…"), Kort, Ink) { Width = 100 };
+            var utanMus = new Knappen(Sprak.S("Ta bort musrörelser", "Remove mouse moves"), Kort, Ink) { Width = 160 };
+            taBort.Click += delegate { TaBort(); };
+            upp.Click += delegate { Flytta(-1); };
+            ned.Click += delegate { Flytta(1); };
+            text.Click += delegate { LaggTillText(); };
+            paus.Click += delegate { LaggTillPaus(); };
+            tangent.Click += delegate { LaggTillTangent(); };
+            utanMus.Click += delegate
+            {
+                int fore = makro.Steg.Count; makro.TaBortMusrorelser();
+                if (makro.Steg.Count != fore) { andrad = true; VisaMakro(); status.Text = string.Format(Sprak.S("{0} musrörelser borttagna – väntetiderna är kvar.", "{0} mouse moves removed – the waiting times are kept."), fore - makro.Steg.Count); }
+            };
+            redigera.Controls.AddRange(new Control[] { taBort, upp, ned, text, paus, tangent, utanMus });
+
+            var fot = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Bg, Padding = new Padding(20, 2, 20, 6) };
+            status = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Ink };
+            tangentrad = new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Mjuk,
+                Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in / stoppa", "record / stop") + "   ·   P " + Sprak.S("spela upp", "play") + "   ·   S " + Sprak.S("stoppa uppspelningen", "stop playback") };
+            var lank = new LinkLabel { Dock = DockStyle.Top, Height = 20, LinkColor = Bärnsten, ActiveLinkColor = Rod, ForeColor = Mjuk,
+                Text = Sprak.Namn + " " + Sprak.Version + Sprak.S(" · gratis och öppen källkod · byggt av pingback", " · free and open source · made by pingback") };
+            lank.LinkArea = new LinkArea(lank.Text.Length - 8, 8);
+            lank.LinkClicked += delegate { try { System.Diagnostics.Process.Start("https://pingback.se/tools/"); } catch { } };
+            fot.Controls.Add(lank); fot.Controls.Add(tangentrad); fot.Controls.Add(status);
+
+            Controls.Add(listram); Controls.Add(redigera); Controls.Add(fot); Controls.Add(val); Controls.Add(verktyg); Controls.Add(huvud);
+
+            KeyDown += (s, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.S) { Spara(e.Shift); e.Handled = true; }
+                else if (e.Control && e.KeyCode == Keys.O) { Oppna(); e.Handled = true; }
+            };
+            AllowDrop = true;
+            DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+            DragDrop += (s, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); if (f != null && f.Length > 0 && FragaSpara()) OppnaFil(f[0]); };
+        }
+
+        Label Etikett(string t) { return new Label { Text = t, AutoSize = true, ForeColor = Mjuk, Margin = new Padding(0, 6, 6, 0) }; }
+
+        int[] ValdaRader() { return lista.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).Where(i => i < makro.Steg.Count).OrderBy(i => i).ToArray(); }
+        int Infogning() { var v = ValdaRader(); return v.Length > 0 ? v.Last() + 1 : makro.Steg.Count; }
+
+        void VisaMakro()
+        {
+            lista.RowCount = 0; lista.RowCount = makro.Steg.Count;
+            upprepa.Value = Math.Min(upprepa.Maximum, Math.Max(0, makro.Upprepa));
+            int hi = Array.IndexOf(Hastigheter, makro.Hastighet); hastighet.SelectedIndex = hi >= 0 ? hi : 2;
+            folj.Checked = makro.FoljFonster;
+            UppdateraStatus(); UppdateraTitel();
+        }
+
+        void UppdateraTitel() { Text = (fil != null ? Path.GetFileNameWithoutExtension(fil) + " – " : "") + Sprak.Namn; }
+
+        void UppdateraStatus()
+        {
+            if (inspelare.Spelar || uppspelare.Spelar) return;
+            double s = makro.TotalTid / 1000.0 / makro.Hastighet;
+            status.Text = makro.Steg.Count == 0
+                ? Sprak.S("Tryck Spela in (eller Ctrl+Skift+Alt+R) och gör det du vill upprepa. Stoppa med samma kortkommando.", "Press Record (or Ctrl+Shift+Alt+R) and do what you want to repeat. Stop with the same shortcut.")
+                : string.Format(Sprak.S("{0} steg · ca {1:0.0} s per varv · {2}", "{0} steps · about {1:0.0} s per run · {2}"), makro.Steg.Count, s,
+                    makro.Upprepa == 0 ? Sprak.S("upprepas tills du stoppar", "repeats until you stop") : makro.Upprepa == 1 ? Sprak.S("spelas en gång", "plays once") : string.Format(Sprak.S("spelas {0} gånger", "plays {0} times"), makro.Upprepa));
+        }
+
+        void UppdateraIkon()
+        {
+            ikon.Text = inspelare.Spelar ? Sprak.S("Spelar in – ", "Recording – ") + inspelare.Antal + Sprak.S(" steg", " steps") : uppspelare.Spelar ? Sprak.S("Spelar upp", "Playing") : Sprak.Namn;
+            inspelning.Text = inspelare.Spelar ? "■  " + Sprak.S("Sluta spela in", "Stop recording") : "●  " + Sprak.S("Spela in", "Record");
+            inspelning.Width = inspelare.Spelar ? 170 : 150;
+        }
+
+        void VisaFonster()
+        {
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
+        // ---------- inspelning och uppspelning ----------
+
+        void VaxlaInspelning()
+        {
+            if (uppspelare.Spelar) return;
+            if (inspelare.Spelar)
+            {
+                var steg = inspelare.Stoppa();
+                UppdateraIkon();
+                if (steg.Count > 0)
+                {
+                    int vid = makro.Steg.Count == 0 ? 0 : Infogning();
+                    makro.Steg.InsertRange(vid, steg); andrad = true;
+                    VisaMakro();
+                    lista.ClearSelection();
+                    if (steg.Count > 0) { lista.FirstDisplayedScrollingRowIndex = Math.Max(0, vid); for (int i = vid; i < vid + steg.Count && i < lista.RowCount; i++) lista.Rows[i].Selected = true; }
+                }
+                Osd.Visa(string.Format(Sprak.S("Inspelningen stoppad – {0} steg", "Recording stopped – {0} steps"), steg.Count), IntPtr.Zero);
+                VisaFonster();
+                UppdateraStatus();
+                return;
+            }
+            try
+            {
+                inspelare.MedMusrorelser = musrorelser.Checked;
+                inspelare.Starta();
+            }
+            catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            UppdateraIkon();
+            status.Text = Sprak.S("● Spelar in … stoppa med Ctrl+Skift+Alt+R", "● Recording … stop with Ctrl+Shift+Alt+R");
+            if (Visible && WindowState != FormWindowState.Minimized) WindowState = FormWindowState.Minimized;
+            Osd.Visa(Sprak.S("● Spelar in – stoppa med Ctrl+Skift+Alt+R", "● Recording – stop with Ctrl+Shift+Alt+R"), IntPtr.Zero);
+        }
+
+        void Spela()
+        {
+            if (inspelare.Spelar || uppspelare.Spelar) return;
+            if (makro.Steg.Count == 0) { Osd.Visa(Sprak.S("Makrot är tomt – spela in något först", "The macro is empty – record something first"), IntPtr.Zero); return; }
+            aterstallEfterSpel = Visible && WindowState != FormWindowState.Minimized;
+            if (aterstallEfterSpel) WindowState = FormWindowState.Minimized;
+            Osd.Visa(Sprak.S("▶ Spelar upp – stoppa med Ctrl+Skift+Alt+S", "▶ Playing – stop with Ctrl+Shift+Alt+S"), IntPtr.Zero);
+            uppspelare.Starta(makro);
+            UppdateraIkon();
+        }
+
+        void Stoppa()
+        {
+            if (inspelare.Spelar) { VaxlaInspelning(); return; }
+            uppspelare.Stoppa();
+        }
+
+        void VisaFramsteg(int i, int varv)
+        {
+            if (!uppspelare.Spelar) return;
+            status.Text = string.Format(Sprak.S("▶ Steg {0} av {1}", "▶ Step {0} of {1}"), i + 1, makro.Steg.Count) + (makro.Upprepa != 1 ? string.Format(Sprak.S(" · varv {0}", " · run {0}"), varv) + (makro.Upprepa > 1 ? Sprak.S(" av ", " of ") + makro.Upprepa : "") : "");
+            ikon.Text = Sprak.S("Spelar upp – steg ", "Playing – step ") + (i + 1);
+        }
+
+        void SpelKlart(bool stoppad, string fel)
+        {
+            UppdateraIkon();
+            if (aterstallEfterSpel) VisaFonster();
+            aterstallEfterSpel = false;
+            UppdateraStatus();
+            if (fel != null) MessageBox.Show(this, fel, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            else Osd.Visa(stoppad ? Sprak.S("■ Uppspelningen stoppad", "■ Playback stopped") : Sprak.S("✓ Klart", "✓ Done"), IntPtr.Zero);
+        }
+
+        // ---------- redigering ----------
+
+        void TaBort()
+        {
+            var v = ValdaRader(); if (v.Length == 0) return;
+            foreach (var i in v.Reverse()) makro.Steg.RemoveAt(i);
+            andrad = true; VisaMakro();
+            if (makro.Steg.Count > 0) { int n = Math.Min(v[0], makro.Steg.Count - 1); lista.ClearSelection(); lista.Rows[n].Selected = true; lista.CurrentCell = lista.Rows[n].Cells[2]; }
+        }
+
+        void Flytta(int riktning)
+        {
+            var v = ValdaRader(); if (v.Length == 0) return;
+            if (riktning < 0 && v[0] == 0) return;
+            if (riktning > 0 && v.Last() >= makro.Steg.Count - 1) return;
+            var block = v.Select(i => makro.Steg[i]).ToList();
+            foreach (var i in v.Reverse()) makro.Steg.RemoveAt(i);
+            int ny = v[0] + riktning;
+            makro.Steg.InsertRange(ny, block);
+            andrad = true; lista.Invalidate(); UppdateraStatus();
+            lista.ClearSelection();
+            for (int i = ny; i < ny + block.Count; i++) lista.Rows[i].Selected = true;
+            lista.CurrentCell = lista.Rows[ny].Cells[2];
+            foreach (var i in Enumerable.Range(ny, block.Count)) lista.Rows[i].Selected = true;
+        }
+
+        void Infoga(Steg s)
+        {
+            int vid = Infogning(); makro.Steg.Insert(vid, s); andrad = true; VisaMakro();
+            lista.ClearSelection(); lista.Rows[vid].Selected = true; lista.CurrentCell = lista.Rows[vid].Cells[2];
+        }
+
+        void LaggTillText()
+        {
+            string t = Dialoger.Text(this, Sprak.S("Skriv text", "Type text"), Sprak.S("Texten skrivs in där markören står när makrot spelas upp. Enter ger ny rad.", "The text is typed wherever the cursor is during playback. Enter gives a new line."), "");
+            if (!string.IsNullOrEmpty(t)) Infoga(new Steg { Typ = StegTyp.Text, Text = t.Replace("\r", ""), Fordrojning = 100 });
+        }
+
+        void LaggTillPaus()
+        {
+            double sek = Dialoger.Tal(this, Sprak.S("Lägg till paus", "Add pause"), Sprak.S("Hur många sekunder ska makrot vänta?", "How many seconds should the macro wait?"), 1);
+            if (sek > 0) Infoga(new Steg { Typ = StegTyp.Paus, Fordrojning = (int)Math.Round(sek * 1000) });
+        }
+
+        void LaggTillTangent()
+        {
+            var k = Dialoger.Tangent(this);
+            if (k == Keys.None) return;
+            var mods = new System.Collections.Generic.List<int>();
+            if ((k & Keys.Control) != 0) mods.Add((int)Keys.LControlKey);
+            if ((k & Keys.Shift) != 0) mods.Add((int)Keys.LShiftKey);
+            if ((k & Keys.Alt) != 0) mods.Add((int)Keys.LMenu);
+            int vk = (int)(k & Keys.KeyCode);
+            var lista2 = new System.Collections.Generic.List<Steg>();
+            foreach (var m in mods) lista2.Add(TangentSteg(m, false, lista2.Count == 0 ? 100 : 20));
+            lista2.Add(TangentSteg(vk, false, lista2.Count == 0 ? 100 : 20));
+            lista2.Add(TangentSteg(vk, true, 40));
+            foreach (var m in Enumerable.Reverse(mods)) lista2.Add(TangentSteg(m, true, 20));
+            int vid = Infogning(); makro.Steg.InsertRange(vid, lista2); andrad = true; VisaMakro();
+            lista.ClearSelection(); for (int i = vid; i < vid + lista2.Count; i++) lista.Rows[i].Selected = true;
+        }
+
+        static Steg TangentSteg(int vk, bool upp, int vanta)
+        {
+            bool utokad = vk == 0x21 || vk == 0x22 || vk == 0x23 || vk == 0x24 || (vk >= 0x25 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == (int)Keys.RMenu || vk == (int)Keys.RControlKey;
+            return new Steg { Typ = StegTyp.Tangent, Vk = vk, Scan = (int)Win32.MapVirtualKey((uint)vk, 0), Utokad = utokad, Upp = upp, Fordrojning = vanta };
+        }
+
+        void AndraSteg(int i)
+        {
+            var s = makro.Steg[i];
+            if (s.Typ == StegTyp.Text)
+            {
+                var t = Dialoger.Text(this, Sprak.S("Ändra text", "Edit text"), Sprak.S("Texten som skrivs in:", "The text to type:"), s.Text);
+                if (t != null) { s.Text = t.Replace("\r", ""); andrad = true; lista.InvalidateRow(i); }
+            }
+            else if (s.Typ == StegTyp.Paus)
+            {
+                double sek = Dialoger.Tal(this, Sprak.S("Ändra paus", "Edit pause"), Sprak.S("Sekunder:", "Seconds:"), s.Fordrojning / 1000.0);
+                if (sek >= 0) { s.Fordrojning = (int)Math.Round(sek * 1000); andrad = true; lista.InvalidateRow(i); UppdateraStatus(); }
+            }
+            else if (s.ArMus)
+            {
+                var p = Dialoger.Punkt(this, s.X, s.Y);
+                if (p.HasValue) { int dx = p.Value.X - s.X, dy = p.Value.Y - s.Y; s.X = p.Value.X; s.Y = p.Value.Y; s.RelX += dx; s.RelY += dy; andrad = true; lista.InvalidateRow(i); }
+            }
+        }
+
+        // ---------- filer ----------
+
+        string Filter { get { return Sprak.Namn + " (*" + Sprak.Filandelse + ")|*" + Sprak.Filandelse + "|" + Sprak.S("Alla filer", "All files") + " (*.*)|*.*"; } }
+
+        void Oppna()
+        {
+            if (!FragaSpara()) return;
+            using (var d = new OpenFileDialog { Filter = Filter })
+                if (d.ShowDialog(this) == DialogResult.OK) OppnaFil(d.FileName);
+        }
+
+        public void OppnaFil(string f)
+        {
+            try { makro = Makrot.Oppna(f); fil = f; andrad = false; VisaMakro(); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        bool Spara(bool somNy)
+        {
+            if (fil == null || somNy)
+            {
+                using (var d = new SaveFileDialog { Filter = Filter, DefaultExt = Sprak.Filandelse.TrimStart('.'), FileName = fil != null ? Path.GetFileName(fil) : Sprak.S("Mitt makro", "My macro") })
+                {
+                    if (d.ShowDialog(this) != DialogResult.OK) return false;
+                    fil = d.FileName;
+                }
+            }
+            try { makro.Spara(fil); andrad = false; UppdateraTitel(); Osd.Visa(Sprak.S("Sparat", "Saved"), Handle); return true; }
+            catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+        }
+
+        bool FragaSpara()
+        {
+            if (!andrad || makro.Steg.Count == 0) return true;
+            var svar = MessageBox.Show(this, Sprak.S("Vill du spara ändringarna i makrot?", "Save the changes to the macro?"), Sprak.Namn, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (svar == DialogResult.Cancel) return false;
+            if (svar == DialogResult.Yes) return Spara(false);
+            return true;
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (inspelare.Spelar) inspelare.Stoppa();
+            uppspelare.Stoppa();
+            if (!FragaSpara()) { e.Cancel = true; return; }
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            ikon.Visible = false; ikon.Dispose();
+            if (tangenter != null) tangenter.Dispose();
+            inspelare.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+
+    // Platt knapp i programmets stil.
+    public class Knappen : Button
+    {
+        public Knappen(string text, Color bak, Color fram)
+        {
+            Text = text; BackColor = bak; ForeColor = fram; FlatStyle = FlatStyle.Flat; Height = 36; Cursor = Cursors.Hand;
+            FlatAppearance.BorderColor = Color.FromArgb(58, 50, 44); FlatAppearance.BorderSize = bak == Huvudfonster.Kort ? 1 : 0;
+            Font = new Font("Segoe UI Semibold", 9.5f); Margin = new Padding(0, 0, 8, 0); UseVisualStyleBackColor = false;
+        }
+    }
+}

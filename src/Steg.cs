@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+
+namespace Twinhand
+{
+    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus }
+    public enum Knapp { Vanster, Hoger, Mitten, X1, X2 }
+
+    // Ett steg i makrot. Fordrojning = väntetid i ms innan steget utförs.
+    public class Steg
+    {
+        public StegTyp Typ;
+        public int Fordrojning;
+        // tangent
+        public int Vk, Scan; public bool Utokad;
+        // tangent och musknapp
+        public bool Upp;
+        // mus
+        public Knapp Knapp; public int X, Y; public int Hjul; public bool Horisontell;
+        // fönstret som låg under musen (för klick som följer fönstret)
+        public string FProcess = "", FKlass = "", FTitel = ""; public int RelX, RelY; public bool HarFonster;
+        // text
+        public string Text = "";
+
+        public bool ArMus { get { return Typ == StegTyp.Musknapp || Typ == StegTyp.Flytta || Typ == StegTyp.Hjul; } }
+
+        public Steg Kopia() { return (Steg)MemberwiseClone(); }
+
+        public string Beskrivning()
+        {
+            switch (Typ)
+            {
+                case StegTyp.Tangent: return TangentNamn(Vk) + (Upp ? Sprak.S("  släpp", "  up") : Sprak.S("  tryck", "  down"));
+                case StegTyp.Musknapp: return KnappNamn(Knapp) + (Upp ? Sprak.S(" släpp", " up") : Sprak.S(" tryck", " down")) + "  " + Plats();
+                case StegTyp.Flytta: return Sprak.S("Flytta musen  ", "Move mouse  ") + Plats();
+                case StegTyp.Hjul: return (Horisontell ? Sprak.S("Rulla i sidled ", "Scroll sideways ") : Sprak.S("Rulla ", "Scroll ")) + (Hjul > 0 ? "▲ " : "▼ ") + Math.Abs(Hjul / 120.0).ToString("0.#") + "  " + Plats();
+                case StegTyp.Text: return Sprak.S("Skriv text  ", "Type text  ") + "\"" + (Text.Length > 60 ? Text.Substring(0, 60) + "…" : Text).Replace("\n", "⏎") + "\"";
+                default: return Sprak.S("Paus", "Pause");
+            }
+        }
+
+        string Plats()
+        {
+            var s = X + ", " + Y;
+            if (HarFonster) s += Sprak.S("   i ", "   in ") + (FTitel.Length > 0 ? (FTitel.Length > 40 ? FTitel.Substring(0, 40) + "…" : FTitel) : FProcess);
+            return s;
+        }
+
+        public static string KnappNamn(Knapp k)
+        {
+            switch (k)
+            {
+                case Knapp.Vanster: return Sprak.S("Vänsterklick", "Left button");
+                case Knapp.Hoger: return Sprak.S("Högerklick", "Right button");
+                case Knapp.Mitten: return Sprak.S("Mittenknapp", "Middle button");
+                case Knapp.X1: return Sprak.S("Bakåtknapp", "Back button");
+                default: return Sprak.S("Framåtknapp", "Forward button");
+            }
+        }
+
+        public static string TangentNamn(int vk)
+        {
+            var k = (Keys)vk;
+            switch (k)
+            {
+                case Keys.LControlKey: case Keys.RControlKey: case Keys.ControlKey: return "Ctrl";
+                case Keys.LShiftKey: case Keys.RShiftKey: case Keys.ShiftKey: return Sprak.S("Skift", "Shift");
+                case Keys.LMenu: return "Alt";
+                case Keys.RMenu: return "AltGr";
+                case Keys.LWin: case Keys.RWin: return "Win";
+                case Keys.Return: return "Enter";
+                case Keys.Space: return Sprak.S("Mellanslag", "Space");
+                case Keys.Back: return Sprak.S("Backsteg", "Backspace");
+                case Keys.Up: return Sprak.S("Pil upp", "Up");
+                case Keys.Down: return Sprak.S("Pil ned", "Down");
+                case Keys.Left: return Sprak.S("Pil vänster", "Left");
+                case Keys.Right: return Sprak.S("Pil höger", "Right");
+                case Keys.Delete: return "Delete";
+                case Keys.Capital: return "Caps Lock";
+                case Keys.Escape: return "Esc";
+                case Keys.Next: return "PgDn";
+                case Keys.Prior: return "PgUp";
+            }
+            if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
+            if (vk >= 0x41 && vk <= 0x5A) return ((char)vk).ToString();
+            return k.ToString();
+        }
+    }
+
+    // Ett helt makro med inställningar. Sparas som läsbar text, ett steg per rad (tabb mellan fälten).
+    public class Makrot
+    {
+        public List<Steg> Steg = new List<Steg>();
+        public int Upprepa = 1;          // 0 = tills du stoppar
+        public double Hastighet = 1.0;   // 2 = dubbelt så snabbt
+        public bool FoljFonster = true;  // klick räknas från fönstrets hörn om fönstret finns
+
+        public const string Huvud = "# Twinhand 1";
+
+        public int TotalTid { get { return Steg.Sum(s => s.Fordrojning); } }
+
+        public void TaBortMusrorelser()
+        {
+            // Behåll väntetiden: lägg den på nästa steg.
+            var ny = new List<Steg>(); int sparad = 0;
+            foreach (var s in Steg)
+            {
+                if (s.Typ == StegTyp.Flytta) { sparad += s.Fordrojning; continue; }
+                var k = s; k.Fordrojning += sparad; sparad = 0; ny.Add(k);
+            }
+            Steg = ny;
+        }
+
+        static string Fly(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "").Replace("\n", "\\n"); }
+        static string Avfly(string s)
+        {
+            var b = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\\' && i + 1 < s.Length) { i++; b.Append(s[i] == 't' ? '\t' : s[i] == 'n' ? '\n' : s[i]); }
+                else b.Append(s[i]);
+            }
+            return b.ToString();
+        }
+
+        public string TillText()
+        {
+            var ci = CultureInfo.InvariantCulture; var b = new StringBuilder();
+            b.Append(Huvud).Append('\n');
+            b.Append("alternativ\tupprepa=").Append(Upprepa).Append("\thastighet=").Append(Hastighet.ToString(ci)).Append("\tfolj=").Append(FoljFonster ? 1 : 0).Append('\n');
+            foreach (var s in Steg)
+            {
+                b.Append(s.Fordrojning).Append('\t');
+                switch (s.Typ)
+                {
+                    case StegTyp.Tangent: b.Append("tangent\t").Append(s.Vk).Append('\t').Append(s.Scan).Append('\t').Append(s.Utokad ? 1 : 0).Append('\t').Append(s.Upp ? "upp" : "ned"); break;
+                    case StegTyp.Musknapp: b.Append("knapp\t").Append(s.Knapp).Append('\t').Append(s.Upp ? "upp" : "ned").Append('\t').Append(s.X).Append('\t').Append(s.Y); break;
+                    case StegTyp.Flytta: b.Append("flytta\t").Append(s.X).Append('\t').Append(s.Y); break;
+                    case StegTyp.Hjul: b.Append("hjul\t").Append(s.Hjul).Append('\t').Append(s.Horisontell ? 1 : 0).Append('\t').Append(s.X).Append('\t').Append(s.Y); break;
+                    case StegTyp.Text: b.Append("text\t").Append(Fly(s.Text)); break;
+                    default: b.Append("paus"); break;
+                }
+                if (s.ArMus && s.HarFonster)
+                    b.Append("\tfonster\t").Append(Fly(s.FProcess)).Append('\t').Append(Fly(s.FKlass)).Append('\t').Append(Fly(s.FTitel)).Append('\t').Append(s.RelX).Append('\t').Append(s.RelY);
+                b.Append('\n');
+            }
+            return b.ToString();
+        }
+
+        public static Makrot FranText(string text)
+        {
+            var m = new Makrot(); var ci = CultureInfo.InvariantCulture;
+            var rader = text.Replace("\r", "").Split('\n');
+            if (rader.Length == 0 || !rader[0].StartsWith("# Twinhand")) throw new InvalidDataException(Sprak.S("Filen är inte ett makro.", "The file is not a macro."));
+            int nr = 0;
+            foreach (var rad in rader.Skip(1))
+            {
+                nr++;
+                if (rad.Trim().Length == 0 || rad.StartsWith("#")) continue;
+                var f = rad.Split('\t');
+                if (f[0] == "alternativ")
+                {
+                    foreach (var kv in f.Skip(1))
+                    {
+                        var d = kv.Split(new[] { '=' }, 2); if (d.Length < 2) continue;
+                        if (d[0] == "upprepa") m.Upprepa = int.Parse(d[1], ci);
+                        else if (d[0] == "hastighet") m.Hastighet = double.Parse(d[1], ci);
+                        else if (d[0] == "folj") m.FoljFonster = d[1] == "1";
+                    }
+                    continue;
+                }
+                try
+                {
+                    var s = new Steg { Fordrojning = Math.Max(0, int.Parse(f[0], ci)) }; int i = 2;
+                    switch (f[1])
+                    {
+                        case "tangent": s.Typ = StegTyp.Tangent; s.Vk = int.Parse(f[2]); s.Scan = int.Parse(f[3]); s.Utokad = f[4] == "1"; s.Upp = f[5] == "upp"; i = 6; break;
+                        case "knapp": s.Typ = StegTyp.Musknapp; s.Knapp = (Knapp)Enum.Parse(typeof(Knapp), f[2]); s.Upp = f[3] == "upp"; s.X = int.Parse(f[4]); s.Y = int.Parse(f[5]); i = 6; break;
+                        case "flytta": s.Typ = StegTyp.Flytta; s.X = int.Parse(f[2]); s.Y = int.Parse(f[3]); i = 4; break;
+                        case "hjul": s.Typ = StegTyp.Hjul; s.Hjul = int.Parse(f[2]); s.Horisontell = f[3] == "1"; s.X = int.Parse(f[4]); s.Y = int.Parse(f[5]); i = 6; break;
+                        case "text": s.Typ = StegTyp.Text; s.Text = f.Length > 2 ? Avfly(f[2]) : ""; i = 3; break;
+                        case "paus": s.Typ = StegTyp.Paus; break;
+                        default: throw new InvalidDataException(f[1]);
+                    }
+                    if (f.Length >= i + 6 && f[i] == "fonster")
+                    {
+                        s.HarFonster = true; s.FProcess = Avfly(f[i + 1]); s.FKlass = Avfly(f[i + 2]); s.FTitel = Avfly(f[i + 3]);
+                        s.RelX = int.Parse(f[i + 4]); s.RelY = int.Parse(f[i + 5]);
+                    }
+                    m.Steg.Add(s);
+                }
+                catch (Exception e)
+                {
+                    throw new InvalidDataException(Sprak.S("Rad ", "Line ") + (nr + 1) + Sprak.S(" går inte att läsa: ", " cannot be read: ") + e.Message);
+                }
+            }
+            return m;
+        }
+
+        public void Spara(string fil) { File.WriteAllText(fil, TillText(), new UTF8Encoding(false)); }
+        public static Makrot Oppna(string fil) { return FranText(File.ReadAllText(fil, Encoding.UTF8)); }
+    }
+}
