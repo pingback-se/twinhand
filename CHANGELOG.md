@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.1.0 – 2026-12-28
+
+- Uppspelningen pausar när du rör musen, klickar eller rullar. Ctrl+Skift+Alt+P (eller knappen Fortsätt) spelar vidare där den slutade. En liten knuff på musen räknas inte.
+- Ctrl+Q stoppar uppspelningen. Gäller bara medan ett makro spelas eller är pausat, annars fungerar Ctrl+Q som vanligt i andra program.
+- Under paus hålls inga tangenter eller musknappar nere.
+
 ## 1.0.0 – 2026-12-13
 
 Första versionen.

@@ -15,6 +15,8 @@ namespace Twinhand
         readonly Inspelare inspelare = new Inspelare();
         readonly Uppspelare uppspelare = new Uppspelare();
         Snabbtangenter tangenter;
+        readonly Vakt vakt;
+        IntPtr fonsterVidPaus = IntPtr.Zero;
         readonly NotifyIcon ikon = new NotifyIcon();
 
         Makrot makro = new Makrot();
@@ -60,6 +62,9 @@ namespace Twinhand
                 if (i == senastVisad) return; senastVisad = i;
                 try { BeginInvoke((Action)(() => VisaFramsteg(i, varv))); } catch { }
             };
+            vakt = new Vakt(uppspelare);
+            vakt.MusRord += delegate { uppspelare.Pausa(); try { BeginInvoke((Action)VisaPaus); } catch { } };
+            vakt.StoppTryckt += delegate { uppspelare.Stoppa(); };
             uppspelare.Klar += (stoppad, fel) => { try { BeginInvoke((Action)(() => SpelKlart(stoppad, fel))); } catch { } };
 
             Load += delegate
@@ -191,7 +196,7 @@ namespace Twinhand
             var fot = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Bg, Padding = new Padding(20, 2, 20, 6) };
             status = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Ink };
             tangentrad = new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Mjuk,
-                Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in / stoppa", "record / stop") + "   ·   P " + Sprak.S("spela upp", "play") + "   ·   S " + Sprak.S("stoppa uppspelningen", "stop playback") };
+                Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in / stoppa", "record / stop") + "   ·   P " + Sprak.S("spela upp", "play") + Sprak.S(" / fortsätt", " / resume") + "   ·   Ctrl+Q " + Sprak.S("stoppa uppspelningen", "stop playback") + "   ·   " + Sprak.S("rör musen: paus", "move the mouse: pause") };
             var lank = new LinkLabel { Dock = DockStyle.Top, Height = 20, LinkColor = Bärnsten, ActiveLinkColor = Rod, ForeColor = Mjuk,
                 Text = Sprak.Namn + " " + Sprak.Version + Sprak.S(" · gratis och öppen källkod · byggt av pingback", " · free and open source · made by pingback") };
             lank.LinkArea = new LinkArea(lank.Text.Length - 8, 8);
@@ -238,8 +243,9 @@ namespace Twinhand
 
         void UppdateraIkon()
         {
-            ikon.Text = inspelare.Spelar ? Sprak.S("Spelar in – ", "Recording – ") + inspelare.Antal + Sprak.S(" steg", " steps") : uppspelare.Spelar ? Sprak.S("Spelar upp", "Playing") : Sprak.Namn;
+            ikon.Text = inspelare.Spelar ? Sprak.S("Spelar in – ", "Recording – ") + inspelare.Antal + Sprak.S(" steg", " steps") : uppspelare.Pausad ? Sprak.S("Pausad", "Paused") : uppspelare.Spelar ? Sprak.S("Spelar upp", "Playing") : Sprak.Namn;
             inspelning.Text = inspelare.Spelar ? "■  " + Sprak.S("Sluta spela in", "Stop recording") : "●  " + Sprak.S("Spela in", "Record");
+            spela.Text = "▶  " + (uppspelare.Pausad ? Sprak.S("Fortsätt", "Resume") : Sprak.S("Spela upp", "Play"));
             inspelning.Width = inspelare.Spelar ? 170 : 150;
         }
 
@@ -286,13 +292,37 @@ namespace Twinhand
 
         void Spela()
         {
+            if (uppspelare.Pausad) { Fortsatt(); return; }
             if (inspelare.Spelar || uppspelare.Spelar) return;
             if (makro.Steg.Count == 0) { Osd.Visa(Sprak.S("Makrot är tomt – spela in något först", "The macro is empty – record something first"), IntPtr.Zero); return; }
+            // Utan vakten går det inte att pausa eller stoppa med Ctrl+Q – spela då inte alls.
+            try { vakt.Starta(); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             aterstallEfterSpel = Visible && WindowState != FormWindowState.Minimized;
             if (aterstallEfterSpel) WindowState = FormWindowState.Minimized;
-            Osd.Visa(Sprak.S("▶ Spelar upp – stoppa med Ctrl+Skift+Alt+S", "▶ Playing – stop with Ctrl+Shift+Alt+S"), IntPtr.Zero);
+            Osd.Visa(Sprak.S("▶ Spelar upp – rör musen för paus, Ctrl+Q stoppar", "▶ Playing – move the mouse to pause, Ctrl+Q stops"), IntPtr.Zero);
             uppspelare.Starta(makro);
             UppdateraIkon();
+        }
+
+        void VisaPaus()
+        {
+            if (!uppspelare.Pausad) return;
+            fonsterVidPaus = Win32.GetForegroundWindow();
+            UppdateraIkon();
+            status.Text = Sprak.S("❚❚ Pausad – Ctrl+Skift+Alt+P fortsätter, Ctrl+Q stoppar", "❚❚ Paused – Ctrl+Shift+Alt+P resumes, Ctrl+Q stops");
+            Osd.Visa(status.Text, IntPtr.Zero, 5000);
+        }
+
+        void Fortsatt()
+        {
+            if (Visible && WindowState != FormWindowState.Minimized) { aterstallEfterSpel = true; WindowState = FormWindowState.Minimized; }
+            // Tillbaka till fönstret där makrot höll på, så att texten inte hamnar i något annat.
+            if (fonsterVidPaus != IntPtr.Zero && Win32.IsWindow(fonsterVidPaus) && Win32.GetForegroundWindow() != fonsterVidPaus) Win32.SetForegroundWindow(fonsterVidPaus);
+            vakt.Nollstall();
+            uppspelare.Fortsatt();
+            UppdateraIkon();
+            Osd.Visa(Sprak.S("▶ Fortsätter – Ctrl+Q stoppar", "▶ Resuming – Ctrl+Q stops"), IntPtr.Zero);
         }
 
         void Stoppa()
@@ -303,13 +333,14 @@ namespace Twinhand
 
         void VisaFramsteg(int i, int varv)
         {
-            if (!uppspelare.Spelar) return;
+            if (!uppspelare.Spelar || uppspelare.Pausad) return;
             status.Text = string.Format(Sprak.S("▶ Steg {0} av {1}", "▶ Step {0} of {1}"), i + 1, makro.Steg.Count) + (makro.Upprepa != 1 ? string.Format(Sprak.S(" · varv {0}", " · run {0}"), varv) + (makro.Upprepa > 1 ? Sprak.S(" av ", " of ") + makro.Upprepa : "") : "");
             ikon.Text = Sprak.S("Spelar upp – steg ", "Playing – step ") + (i + 1);
         }
 
         void SpelKlart(bool stoppad, string fel)
         {
+            vakt.Stoppa();
             UppdateraIkon();
             if (aterstallEfterSpel) VisaFonster();
             aterstallEfterSpel = false;
@@ -449,7 +480,7 @@ namespace Twinhand
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (inspelare.Spelar) inspelare.Stoppa();
-            uppspelare.Stoppa();
+            uppspelare.Stoppa(); vakt.Stoppa();
             if (!FragaSpara()) { e.Cancel = true; return; }
             base.OnFormClosing(e);
         }

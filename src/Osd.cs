@@ -32,9 +32,10 @@ namespace Twinhand
             }
         }
 
-        public static void Visa(string text, IntPtr narFonster)
+        public static void Visa(string text, IntPtr narFonster, int ms = 1500)
         {
             if (instans == null || instans.IsDisposed) instans = new Osd();
+            instans.timer.Interval = ms;
             instans.VisaText(text, narFonster);
         }
 

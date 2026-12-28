@@ -32,6 +32,7 @@ namespace Twinhand
             var arbete = new Thread(() =>
             {
                 try { Uppspelning(f, tb, btn, () => klick, kolla); } catch (Exception e) { kolla(false, "uppspelning: " + e.Message); }
+                try { PausOchStopp(f, tb, kolla); } catch (Exception e) { kolla(false, "paus: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
@@ -104,6 +105,78 @@ namespace Twinhand
             var m3 = new Makrot { FoljFonster = false }; m3.Steg.Add(gammal.Kopia()); m3.Steg.Add(gammalUpp.Kopia());
             u.KorNu(m3); Thread.Sleep(300);
             kolla(klick() == 3, "utan \"följ fönstret\" hamnar klicket på den gamla platsen (" + klick() + ")");
+        }
+
+        static void RorMusen(int dx, int ganger)
+        {
+            for (int i = 0; i < ganger; i++)
+            {
+                var m = new Win32.INPUT { type = Win32.INPUT_MOUSE };
+                m.u.mi = new Win32.MOUSEINPUT { dx = dx, dy = 0, dwFlags = 0x0001 }; // omärkt rörelse, som från en riktig mus
+                Win32.SendInput(1, new[] { m }, Marshal.SizeOf(typeof(Win32.INPUT)));
+                Thread.Sleep(15);
+            }
+        }
+
+        static bool VantaTills(Func<bool> villkor, int ms)
+        {
+            var slut = DateTime.UtcNow.AddMilliseconds(ms);
+            while (DateTime.UtcNow < slut) { if (villkor()) return true; Thread.Sleep(10); }
+            return villkor();
+        }
+
+        // Rörd mus pausar, fortsätt spelar klart, Ctrl+Q stoppar – men makrots egna rörelser och eget Ctrl+Q gör ingetdera.
+        static void PausOchStopp(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            var u = new Uppspelare(); var v = new Vakt(u);
+            int pauser = 0, stopp = 0; bool? stoppad = null;
+            v.MusRord += delegate { pauser++; u.Pausa(); };
+            v.StoppTryckt += delegate { stopp++; u.Stoppa(); };
+            u.Klar += (s, e) => stoppad = s;
+            Func<string> text = () => (string)tb.Invoke((Func<string>)(() => tb.Text));
+            Action tom = () => tb.Invoke((Action)(() => { tb.Clear(); f.Activate(); tb.Focus(); }));
+            var p = Mitt(tb);
+
+            // 1) bara makrot: rörelser fram och tillbaka och ett eget Ctrl+Q
+            tom();
+            var m = new Makrot { Upprepa = 1, FoljFonster = false };
+            m.Steg.Add(new Steg { Typ = StegTyp.Flytta, X = p.X, Y = p.Y, Fordrojning = 500 });
+            for (int i = 0; i < 30; i++) m.Steg.Add(new Steg { Typ = StegTyp.Flytta, X = p.X + (i % 2 == 0 ? 60 : -60), Y = p.Y, Fordrojning = 20 });
+            foreach (var t in new[] { new[] { 0xA2, 0 }, new[] { 0x51, 0 }, new[] { 0x51, 1 }, new[] { 0xA2, 1 } })
+                m.Steg.Add(new Steg { Typ = StegTyp.Tangent, Vk = t[0], Scan = (int)Win32.MapVirtualKey((uint)t[0], 0), Upp = t[1] == 1, Fordrojning = 20 });
+            m.Steg.Add(new Steg { Typ = StegTyp.Text, Text = "klar", Fordrojning = 20 });
+            f.Invoke((Action)v.Starta); u.Starta(m);
+            VantaTills(() => stoppad != null, 8000); Thread.Sleep(200);
+            kolla(stoppad == false && pauser == 0 && stopp == 0 && text().EndsWith("klar"), "makrots egna rörelser och Ctrl+Q varken pausar eller stoppar (" + pauser + ", " + stopp + ")");
+
+            // 2) användaren rör musen: paus, inget mer skrivs, sedan fortsätt till slutet
+            tom(); stoppad = null; pauser = 0;
+            var m2 = new Makrot { Upprepa = 1, FoljFonster = false };
+            for (int i = 0; i < 20; i++) m2.Steg.Add(new Steg { Typ = StegTyp.Text, Text = ((char)('a' + i)).ToString(), Fordrojning = 100 });
+            f.Invoke((Action)v.Starta); u.Starta(m2);
+            Thread.Sleep(700); RorMusen(1, 3); Thread.Sleep(100);
+            kolla(!u.Pausad, "en liten knuff på musen pausar inte");
+            RorMusen(12, 6);
+            bool pausad = VantaTills(() => u.Pausad, 1000); Thread.Sleep(150);
+            var vidPaus = text(); Thread.Sleep(700); var efter = text();
+            kolla(pausad && vidPaus == efter && efter.Length > 0 && efter.Length < 20, "rörd mus pausar uppspelningen (" + efter + ")");
+            f.Invoke((Action)v.Nollstall); u.Fortsatt();
+            VantaTills(() => stoppad != null, 8000); Thread.Sleep(200);
+            kolla(stoppad == false && text() == "abcdefghijklmnopqrst", "fortsätt spelar resten utan att hoppa över något (" + text() + ")");
+
+            // 3) användaren trycker Ctrl+Q: stopp
+            tom(); stoppad = null; stopp = 0;
+            f.Invoke((Action)v.Starta); u.Starta(m2);
+            Thread.Sleep(600); Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true);
+            bool slut = VantaTills(() => stoppad != null, 1000);
+            kolla(slut && stoppad == true && stopp == 1 && text().Length < 20, "Ctrl+Q stoppar uppspelningen (" + text() + ")");
+
+            // 4) Ctrl+Q stoppar även en pausad uppspelning
+            stoppad = null; f.Invoke((Action)v.Starta); u.Starta(m2);
+            Thread.Sleep(300); u.Pausa(); Thread.Sleep(200);
+            Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true);
+            kolla(VantaTills(() => stoppad == true, 1000), "Ctrl+Q stoppar även under paus");
+            f.Invoke((Action)v.Stoppa);
         }
 
         static void Inspelning(Form f, Action<bool, string> kolla)

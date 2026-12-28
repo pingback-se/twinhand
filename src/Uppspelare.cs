@@ -8,13 +8,15 @@ namespace Twinhand
     public class Uppspelare
     {
         Thread trad;
-        volatile bool stopp;
+        volatile bool stopp, paus;
+        long egenPlats = long.MinValue; // senaste platsen makrot flyttade musen till
         readonly HashSet<int> nereTangenter = new HashSet<int>();
         readonly HashSet<Knapp> nereKnappar = new HashSet<Knapp>();
         readonly Dictionary<string, IntPtr> fonsterCache = new Dictionary<string, IntPtr>();
         readonly Dictionary<string, int> missTid = new Dictionary<string, int>();
 
         public bool Spelar { get { return trad != null && trad.IsAlive; } }
+        public bool Pausad { get { return paus && !stopp && Spelar; } }
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
 
@@ -23,15 +25,20 @@ namespace Twinhand
             if (Spelar) return;
             var kopia = new Makrot { Upprepa = m.Upprepa, Hastighet = m.Hastighet <= 0 ? 1 : m.Hastighet, FoljFonster = m.FoljFonster };
             foreach (var s in m.Steg) kopia.Steg.Add(s.Kopia());
-            stopp = false;
+            stopp = paus = false;
             trad = new Thread(() => Kor(kopia)) { IsBackground = true, Name = "Uppspelning" };
             trad.Start();
         }
 
         public void Stoppa() { stopp = true; }
+        public void Pausa() { paus = true; }
+        public void Fortsatt() { paus = false; }
+
+        static long Plats(int x, int y) { return ((long)x << 32) ^ (uint)y; }
+        public bool ArEgenPlats(int x, int y) { return Interlocked.Read(ref egenPlats) == Plats(x, y); }
 
         // Kör direkt på den aktuella tråden (används av självtestet).
-        public bool KorNu(Makrot m) { stopp = false; return Kor(m); }
+        public bool KorNu(Makrot m) { stopp = paus = false; return Kor(m); }
 
         bool Kor(Makrot m)
         {
@@ -62,11 +69,31 @@ namespace Twinhand
             var slut = DateTime.UtcNow.AddMilliseconds(ms);
             while (!stopp)
             {
+                if (paus) slut += VantaUtPaus();
                 var kvar = (slut - DateTime.UtcNow).TotalMilliseconds;
                 if (kvar <= 0) break;
                 Thread.Sleep((int)Math.Min(kvar, 25));
             }
         }
+
+        // Står still tills användaren fortsätter eller stoppar. Under pausen hålls inget nere, så att mus och tangentbord är användarens.
+        TimeSpan VantaUtPaus()
+        {
+            var start = DateTime.UtcNow;
+            var hallna = new List<int>();
+            foreach (var vk in nereTangenter) if (ArModifierare(vk)) hallna.Add(vk);
+            SlappAllt();
+            while (paus && !stopp) Thread.Sleep(15);
+            // Kortkommandot som fortsätter (Ctrl+Skift+Alt+P) ska hinna släppas, annars blandas det med makrots tangenter.
+            var senast = DateTime.UtcNow.AddSeconds(2);
+            while (!stopp && !paus && DateTime.UtcNow < senast && (Nere(0x10) || Nere(0x11) || Nere(0x12))) Thread.Sleep(15);
+            if (!stopp)
+                foreach (var vk in hallna) { Win32.Tangent((ushort)vk, (ushort)Win32.MapVirtualKey((uint)vk, 0), vk == 0xA3 || vk == 0xA5 || vk == 0x5B || vk == 0x5C, false); nereTangenter.Add(vk); }
+            return DateTime.UtcNow - start;
+        }
+
+        static bool Nere(int vk) { return (Win32.GetAsyncKeyState(vk) & 0x8000) != 0; }
+        static bool ArModifierare(int vk) { return (vk >= 0x10 && vk <= 0x12) || (vk >= 0xA0 && vk <= 0xA5) || vk == 0x5B || vk == 0x5C; }
 
         void Utfor(Steg s, bool folj)
         {
@@ -79,6 +106,7 @@ namespace Twinhand
                 case StegTyp.Text:
                     foreach (var c in s.Text)
                     {
+                        while (paus && !stopp) VantaUtPaus();
                         if (stopp) break;
                         if (c == '\n') { Win32.Tangent(0x0D, 0x1C, false, false); Win32.Tangent(0x0D, 0x1C, false, true); }
                         else if (c == '\t') { Win32.Tangent(0x09, 0x0F, false, false); Win32.Tangent(0x09, 0x0F, false, true); }
@@ -90,6 +118,7 @@ namespace Twinhand
                 case StegTyp.Musknapp:
                 case StegTyp.Hjul:
                     var p = Position(s, folj);
+                    Interlocked.Exchange(ref egenPlats, Plats(p.X, p.Y));
                     Win32.SetCursorPos(p.X, p.Y);
                     if (s.Typ == StegTyp.Musknapp)
                     {

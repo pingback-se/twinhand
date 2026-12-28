@@ -8,6 +8,7 @@
 
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
+- **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
 - **Klick som följer fönstret.** Varje klick sparar vilket fönster det gjordes i. Har fönstret flyttats hamnar klicket ändå på rätt ställe.
 - **Redigera stegen:** ändra väntetider, ta bort, flytta, lägg till text, paus eller tangentkombination (t.ex. Ctrl+C). Dubbelklicka på ett steg för att ändra det.
 - **Spara och öppna** makron som vanliga textfiler (`.twinhand`), som går att läsa och ändra för hand.
@@ -18,8 +19,9 @@
 | Tangenter | Gör |
 |---|---|
 | Ctrl+Skift+Alt+R | Börja spela in / sluta spela in |
-| Ctrl+Skift+Alt+P | Spela upp |
-| Ctrl+Skift+Alt+S | Stoppa uppspelningen |
+| Ctrl+Skift+Alt+P | Spela upp / fortsätt efter paus |
+| Ctrl+Q | Stoppa uppspelningen (gäller bara medan ett makro spelas eller är pausat) |
+| Ctrl+Skift+Alt+S | Stoppa uppspelningen eller inspelningen |
 | Ctrl+S / Ctrl+Skift+S / Ctrl+O | Spara / Spara som / Öppna |
 
 Kortkommandona för inspelning spelas inte in i makrot.
@@ -28,7 +30,7 @@ Kortkommandona för inspelning spelas inte in i makrot.
 
 Hämta `Twinhand.exe` under [Releases](https://github.com/pingback-se/twinhand/releases/latest) och dubbelklicka. Ingen installation och inga administratörsrättigheter.
 
-> Filen är ännu inte kodsignerad. Windows SmartScreen visar därför "Windows skyddade datorn" – tryck *Mer information* → *Kör ändå*. Med **Smart App Control** påslaget går osignerade program inte att starta alls. Se [Code signing policy](CODE_SIGNING.md).
+> Filen är ännu inte kodsignerad. Windows SmartScreen visar därför "Windows skyddade datorn". Är du osäker: kör inte programmet, utan vänta på en signerad version. Med **Smart App Control** påslaget går osignerade program inte att starta alls. Se [Code signing policy](CODE_SIGNING.md).
 
 ## Bra att veta
 
@@ -50,7 +52,7 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 ## In English
 
-Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Edit steps, add text/pauses/key combos, save macros as plain text. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
+Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops it. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
 ## Licens
 
