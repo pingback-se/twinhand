@@ -64,7 +64,11 @@ namespace Twinhand
             };
             vakt = new Vakt(uppspelare);
             vakt.MusRord += delegate { uppspelare.Pausa(); try { BeginInvoke((Action)VisaPaus); } catch { } };
-            vakt.StoppTryckt += delegate { uppspelare.Stoppa(); };
+            vakt.StoppTryckt += delegate
+            {
+                if (inspelare.Spelar) { inspelare.Fryst = true; try { BeginInvoke((Action)(() => { if (inspelare.Spelar) VaxlaInspelning(); })); } catch { } }
+                else uppspelare.Stoppa();
+            };
             uppspelare.Klar += (stoppad, fel) => { try { BeginInvoke((Action)(() => SpelKlart(stoppad, fel))); } catch { } };
 
             Load += delegate
@@ -196,7 +200,7 @@ namespace Twinhand
             var fot = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Bg, Padding = new Padding(20, 2, 20, 6) };
             status = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Ink };
             tangentrad = new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Mjuk,
-                Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in / stoppa", "record / stop") + "   ·   P " + Sprak.S("spela upp", "play") + Sprak.S(" / fortsätt", " / resume") + "   ·   Ctrl+Q " + Sprak.S("stoppa uppspelningen", "stop playback") + "   ·   " + Sprak.S("rör musen: paus", "move the mouse: pause") };
+                Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in", "record") + "   ·   P " + Sprak.S("spela upp", "play") + Sprak.S(" / fortsätt", " / resume") + "   ·   Ctrl+Q " + Sprak.S("stoppa", "stop") + "   ·   " + Sprak.S("rör musen: paus", "move the mouse: pause") };
             var lank = new LinkLabel { Dock = DockStyle.Top, Height = 20, LinkColor = Bärnsten, ActiveLinkColor = Rod, ForeColor = Mjuk,
                 Text = Sprak.Namn + " " + Sprak.Version + Sprak.S(" · gratis och öppen källkod · byggt av pingback", " · free and open source · made by pingback") };
             lank.LinkArea = new LinkArea(lank.Text.Length - 8, 8);
@@ -236,7 +240,7 @@ namespace Twinhand
             if (inspelare.Spelar || uppspelare.Spelar) return;
             double s = makro.TotalTid / 1000.0 / makro.Hastighet;
             status.Text = makro.Steg.Count == 0
-                ? Sprak.S("Tryck Spela in (eller Ctrl+Skift+Alt+R) och gör det du vill upprepa. Stoppa med samma kortkommando.", "Press Record (or Ctrl+Shift+Alt+R) and do what you want to repeat. Stop with the same shortcut.")
+                ? Sprak.S("Tryck Spela in (eller Ctrl+Skift+Alt+R) och gör det du vill upprepa. Ctrl+Q stoppar.", "Press Record (or Ctrl+Shift+Alt+R) and do what you want to repeat. Ctrl+Q stops.")
                 : string.Format(Sprak.S("{0} steg · ca {1:0.0} s per varv · {2}", "{0} steps · about {1:0.0} s per run · {2}"), makro.Steg.Count, s,
                     makro.Upprepa == 0 ? Sprak.S("upprepas tills du stoppar", "repeats until you stop") : makro.Upprepa == 1 ? Sprak.S("spelas en gång", "plays once") : string.Format(Sprak.S("spelas {0} gånger", "plays {0} times"), makro.Upprepa));
         }
@@ -264,6 +268,7 @@ namespace Twinhand
             if (inspelare.Spelar)
             {
                 var steg = inspelare.Stoppa();
+                vakt.StoppaSnart();
                 UppdateraIkon();
                 if (steg.Count > 0)
                 {
@@ -282,12 +287,13 @@ namespace Twinhand
             {
                 inspelare.MedMusrorelser = musrorelser.Checked;
                 inspelare.Starta();
+                vakt.Starta(false); // efter inspelaren: då får vakten se Ctrl+Q först och kan svälja det
             }
-            catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            catch (Exception e) { if (inspelare.Spelar) inspelare.Stoppa(); MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             UppdateraIkon();
-            status.Text = Sprak.S("● Spelar in … stoppa med Ctrl+Skift+Alt+R", "● Recording … stop with Ctrl+Shift+Alt+R");
+            status.Text = Sprak.S("● Spelar in … Ctrl+Q stoppar", "● Recording … Ctrl+Q stops");
             if (Visible && WindowState != FormWindowState.Minimized) WindowState = FormWindowState.Minimized;
-            Osd.Visa(Sprak.S("● Spelar in – stoppa med Ctrl+Skift+Alt+R", "● Recording – stop with Ctrl+Shift+Alt+R"), IntPtr.Zero);
+            Osd.Visa(Sprak.S("● Spelar in – Ctrl+Q stoppar", "● Recording – Ctrl+Q stops"), IntPtr.Zero);
         }
 
         void Spela()
@@ -304,6 +310,12 @@ namespace Twinhand
             uppspelare.Starta(makro);
             UppdateraIkon();
         }
+
+        // För självtestet: det riktiga fönstret, samma väg som knappen och kortkommandot.
+        internal bool SpelarIn { get { return inspelare.Spelar; } }
+        internal System.Collections.Generic.List<Steg> StegNu { get { return makro.Steg; } }
+        internal void ProvaVaxlaInspelning() { VaxlaInspelning(); }
+        internal void StangUtanFraga() { andrad = false; Close(); }
 
         void VisaPaus()
         {
@@ -340,7 +352,7 @@ namespace Twinhand
 
         void SpelKlart(bool stoppad, string fel)
         {
-            vakt.Stoppa();
+            vakt.StoppaSnart();
             UppdateraIkon();
             if (aterstallEfterSpel) VisaFonster();
             aterstallEfterSpel = false;

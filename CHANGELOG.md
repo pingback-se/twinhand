@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.1.1 – 2026-12-28
+
+- Ctrl+Q stoppar även inspelningen, inte bara uppspelningen. Trycket hamnar inte i makrot.
+- Rättat: stoppades inspelningen med ett kortkommando försvann Ctrl, Skift eller Alt ur tidigare kombinationer i samma inspelning, så att till exempel Ctrl+C blev ett vanligt C.
+- Extra tryck på Ctrl+Q direkt efter stoppet når inte programmet i förgrunden.
+
 ## 1.1.0 – 2026-12-28
 
 - Uppspelningen pausar när du rör musen, klickar eller rullar. Ctrl+Skift+Alt+P (eller knappen Fortsätt) spelar vidare där den slutade. En liten knuff på musen räknas inte.

@@ -1,6 +1,6 @@
 Gratis Windows-program som spelar in mus och tangentbord och spelar upp det igen – en gång, flera gånger eller tills du stoppar. Se [README](https://github.com/pingback-se/twinhand#readme) och [ändringar](https://github.com/pingback-se/twinhand/blob/main/CHANGELOG.md).
 
-**Nytt i 1.1.0:** uppspelningen pausar när du rör musen (Ctrl+Skift+Alt+P fortsätter) och Ctrl+Q stoppar den.
+**Nytt i 1.1.1:** Ctrl+Q stoppar även inspelningen, och Ctrl+C och liknande tappar inte längre sitt Ctrl när inspelningen stoppas med ett kortkommando. Sedan 1.1.0 pausar uppspelningen när du rör musen.
 
 **Ladda ner `Twinhand.exe`** nedan och dubbelklicka – ingen installation, inga administratörsrättigheter.
 

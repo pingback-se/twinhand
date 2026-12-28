@@ -20,11 +20,11 @@
 |---|---|
 | Ctrl+Skift+Alt+R | Börja spela in / sluta spela in |
 | Ctrl+Skift+Alt+P | Spela upp / fortsätt efter paus |
-| Ctrl+Q | Stoppa uppspelningen (gäller bara medan ett makro spelas eller är pausat) |
+| Ctrl+Q | Stoppa inspelningen eller uppspelningen (gäller bara medan Twinhand spelar in, spelar upp eller är pausat) |
 | Ctrl+Skift+Alt+S | Stoppa uppspelningen eller inspelningen |
 | Ctrl+S / Ctrl+Skift+S / Ctrl+O | Spara / Spara som / Öppna |
 
-Kortkommandona för inspelning spelas inte in i makrot.
+Kortkommandona spelas inte in i makrot. Behöver makrot självt trycka Ctrl+Q lägger du till det med *+ Tangent*.
 
 ## Ladda ner
 
@@ -52,7 +52,7 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 ## In English
 
-Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops it. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
+Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
 ## Licens
 

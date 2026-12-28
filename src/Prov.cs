@@ -33,6 +33,7 @@ namespace Twinhand
             {
                 try { Uppspelning(f, tb, btn, () => klick, kolla); } catch (Exception e) { kolla(false, "uppspelning: " + e.Message); }
                 try { PausOchStopp(f, tb, kolla); } catch (Exception e) { kolla(false, "paus: " + e.Message); }
+                try { StoppaInspelning(f, tb, kolla); } catch (Exception e) { kolla(false, "stoppa inspelning: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
@@ -145,7 +146,7 @@ namespace Twinhand
             foreach (var t in new[] { new[] { 0xA2, 0 }, new[] { 0x51, 0 }, new[] { 0x51, 1 }, new[] { 0xA2, 1 } })
                 m.Steg.Add(new Steg { Typ = StegTyp.Tangent, Vk = t[0], Scan = (int)Win32.MapVirtualKey((uint)t[0], 0), Upp = t[1] == 1, Fordrojning = 20 });
             m.Steg.Add(new Steg { Typ = StegTyp.Text, Text = "klar", Fordrojning = 20 });
-            f.Invoke((Action)v.Starta); u.Starta(m);
+            f.Invoke((Action)(() => v.Starta())); u.Starta(m);
             VantaTills(() => stoppad != null, 8000); Thread.Sleep(200);
             kolla(stoppad == false && pauser == 0 && stopp == 0 && text().EndsWith("klar"), "makrots egna rörelser och Ctrl+Q varken pausar eller stoppar (" + pauser + ", " + stopp + ")");
 
@@ -153,7 +154,7 @@ namespace Twinhand
             tom(); stoppad = null; pauser = 0;
             var m2 = new Makrot { Upprepa = 1, FoljFonster = false };
             for (int i = 0; i < 20; i++) m2.Steg.Add(new Steg { Typ = StegTyp.Text, Text = ((char)('a' + i)).ToString(), Fordrojning = 100 });
-            f.Invoke((Action)v.Starta); u.Starta(m2);
+            f.Invoke((Action)(() => v.Starta())); u.Starta(m2);
             Thread.Sleep(700); RorMusen(1, 3); Thread.Sleep(100);
             kolla(!u.Pausad, "en liten knuff på musen pausar inte");
             RorMusen(12, 6);
@@ -166,17 +167,41 @@ namespace Twinhand
 
             // 3) användaren trycker Ctrl+Q: stopp
             tom(); stoppad = null; stopp = 0;
-            f.Invoke((Action)v.Starta); u.Starta(m2);
+            f.Invoke((Action)(() => v.Starta())); u.Starta(m2);
             Thread.Sleep(600); Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true);
             bool slut = VantaTills(() => stoppad != null, 1000);
             kolla(slut && stoppad == true && stopp == 1 && text().Length < 20, "Ctrl+Q stoppar uppspelningen (" + text() + ")");
 
             // 4) Ctrl+Q stoppar även en pausad uppspelning
-            stoppad = null; f.Invoke((Action)v.Starta); u.Starta(m2);
+            stoppad = null; f.Invoke((Action)(() => v.Starta())); u.Starta(m2);
             Thread.Sleep(300); u.Pausa(); Thread.Sleep(200);
             Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true);
             kolla(VantaTills(() => stoppad == true, 1000), "Ctrl+Q stoppar även under paus");
             f.Invoke((Action)v.Stoppa);
+        }
+
+        // Det riktiga huvudfönstret: Ctrl+C och X spelas in, Ctrl+Q stoppar. Ctrl+Q får varken hamna i makrot eller i programmet i förgrunden.
+        static void StoppaInspelning(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            Huvudfonster h = null; int lackt = 0;
+            KeyEventHandler lyssna = (s, e) => { if (e.Control && e.KeyCode == Keys.Q) lackt++; };
+            f.Invoke((Action)(() => { f.KeyPreview = true; f.KeyDown += lyssna; h = new Huvudfonster(); h.Show(); h.ProvaVaxlaInspelning(); f.Activate(); tb.Focus(); }));
+            Thread.Sleep(400);
+            bool spelade = h.SpelarIn;
+            Skicka(0xA2, false); Skicka(0x43, false); Skicka(0x43, true); Skicka(0xA2, true); Thread.Sleep(50);
+            Skicka(0x58, false); Skicka(0x58, true); Thread.Sleep(50);
+            for (int i = 0; i < 3; i++) { Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true); Thread.Sleep(30); }
+            bool slut = VantaTills(() => !h.SpelarIn, 1500); Thread.Sleep(200);
+            string vk = null;
+            f.Invoke((Action)(() =>
+            {
+                vk = string.Join(",", h.StegNu.Where(s => s.Typ == StegTyp.Tangent).Select(s => s.Vk.ToString("X") + (s.Upp ? "u" : "d")));
+                h.StangUtanFraga(); f.KeyDown -= lyssna; f.Activate(); tb.Focus();
+            }));
+            kolla(spelade && slut, "Ctrl+Q stoppar inspelningen");
+            kolla(vk == "A2d,43d,43u,A2u,58d,58u", "Ctrl+C är helt i inspelningen och Ctrl+Q är inte med (" + vk + ")");
+            kolla(lackt == 0, "Ctrl+Q når inte programmet i förgrunden (" + lackt + ")");
+            Thread.Sleep(300);
         }
 
         static void Inspelning(Form f, Action<bool, string> kolla)

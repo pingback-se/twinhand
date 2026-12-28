@@ -18,6 +18,7 @@ namespace Twinhand
         readonly HashSet<int> nere = new HashSet<int>();
         readonly uint egenPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
 
+        public volatile bool Fryst; // sant = inget mer spelas in (stoppet är på väg)
         public bool MedMusrorelser = true;
         public int MinstaFlyttMs = 15;
         public bool Spelar { get { return tangKrok != IntPtr.Zero; } }
@@ -29,7 +30,7 @@ namespace Twinhand
         public void Starta()
         {
             if (Spelar) return;
-            steg.Clear(); nere.Clear(); nereVidStart.Clear(); fx = fy = int.MinValue;
+            Fryst = false; steg.Clear(); nere.Clear(); nereVidStart.Clear(); fx = fy = int.MinValue;
             // Tangenter som redan är nere (t.ex. kortkommandot som startade inspelningen) ska inte ge "släpp"-steg.
             for (int vk = 1; vk < 256; vk++) if ((Win32.GetAsyncKeyState(vk) & 0x8000) != 0) nereVidStart.Add(vk);
             senast = senastFlytt = Environment.TickCount;
@@ -57,8 +58,13 @@ namespace Twinhand
                 bool sistaFlytt = s.Typ == StegTyp.Flytta;
                 if (kvarNere || sistaFlytt) ut.RemoveAt(ut.Count - 1); else break;
             }
-            // Tangenter som trycktes ned men aldrig släpptes under inspelningen tas också bort.
-            ut = ut.Where(s => !(s.Typ == StegTyp.Tangent && !s.Upp && nere.Contains(s.Vk))).ToList();
+            // Tangenter som trycktes ned men aldrig släpptes under inspelningen tas också bort – men bara det sista trycket.
+            // Tidigare tryck på samma tangent (t.ex. Ctrl i ett Ctrl+C) släpptes och ska vara kvar.
+            foreach (var vk in nere)
+            {
+                int i = ut.FindLastIndex(s => s.Typ == StegTyp.Tangent && s.Vk == vk);
+                if (i >= 0 && !ut[i].Upp) ut.RemoveAt(i);
+            }
             if (ut.Count > 0) ut[0].Fordrojning = Math.Min(ut[0].Fordrojning, 300);
             steg.Clear();
             return ut;
@@ -83,7 +89,7 @@ namespace Twinhand
                     bool egen = k.dwExtraInfo == Win32.EgenSignatur;
                     bool ned = msg == Win32.WM_KEYDOWN || msg == Win32.WM_SYSKEYDOWN;
                     bool upp = msg == Win32.WM_KEYUP || msg == Win32.WM_SYSKEYUP;
-                    if (!egen && (ned || upp))
+                    if (!egen && !Fryst && (ned || upp))
                     {
                         if (upp && nereVidStart.Contains(vk)) nereVidStart.Remove(vk);
                         else if (ned && nere.Contains(vk)) { /* automatisk upprepning: hoppa över, tiden fortsätter räknas */ }
@@ -106,7 +112,7 @@ namespace Twinhand
                 try
                 {
                     var m = (Win32.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Win32.MSLLHOOKSTRUCT));
-                    if (m.dwExtraInfo != Win32.EgenSignatur) Mus(wParam.ToInt32(), m);
+                    if (m.dwExtraInfo != Win32.EgenSignatur && !Fryst) Mus(wParam.ToInt32(), m);
                 }
                 catch { }
             }
