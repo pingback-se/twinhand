@@ -16,6 +16,8 @@ namespace Twinhand
         readonly Dictionary<string, int> missTid = new Dictionary<string, int>();
 
         public bool Spelar { get { return trad != null && trad.IsAlive; } }
+        public int Upprepa { get; private set; }
+        public int AntalSteg { get; private set; }
         public bool Pausad { get { return paus && !stopp && Spelar; } }
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
@@ -25,7 +27,7 @@ namespace Twinhand
             if (Spelar) return;
             var kopia = new Makrot { Upprepa = m.Upprepa, Hastighet = m.Hastighet <= 0 ? 1 : m.Hastighet, FoljFonster = m.FoljFonster };
             foreach (var s in m.Steg) kopia.Steg.Add(s.Kopia());
-            stopp = paus = false;
+            stopp = paus = false; Upprepa = kopia.Upprepa; AntalSteg = kopia.Steg.Count;
             trad = new Thread(() => Kor(kopia)) { IsBackground = true, Name = "Uppspelning" };
             trad.Start();
         }

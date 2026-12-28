@@ -9,6 +9,7 @@
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
 - **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
+- **Ruta uppe till vänster** visar hela tiden att det spelas in eller upp, vilket steg det är på och hur du stoppar. Den släpper igenom klick och går att stänga av med *Visa ruta*.
 - **Klick som följer fönstret.** Varje klick sparar vilket fönster det gjordes i. Har fönstret flyttats hamnar klicket ändå på rätt ställe.
 - **Redigera stegen:** ändra väntetider, ta bort, flytta, lägg till text, paus eller tangentkombination (t.ex. Ctrl+C). Dubbelklicka på ett steg för att ändra det.
 - **Spara och öppna** makron som vanliga textfiler (`.twinhand`), som går att läsa och ändra för hand.
@@ -48,7 +49,7 @@ Använder C#-kompilatorn som följer med Windows (.NET Framework 4.8) – inget 
 
 ## Integritet
 
-Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv sparar dem. Ingen telemetri, ingen statistik, inga uppdateringskontroller.
+Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv sparar dem. Valet *Visa ruta* sparas i `%APPDATA%\pingback\Twinhand`. Ingen telemetri, ingen statistik, inga uppdateringskontroller.
 
 ## In English
 

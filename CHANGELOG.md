@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.2.0 – 2026-12-28
+
+- Ruta uppe till vänster som syns under inspelning, uppspelning och paus, med tid eller steg och kortkommandon. Den släpper igenom klick. Stängs av med "Visa ruta" i fönstret eller i menyn vid klockan, och valet sparas.
+- Under inspelning och uppspelning döljs fönstret helt, även knappen i aktivitetsfältet. Ikonen vid klockan finns kvar.
+- När en inspelning avslutas öppnas fönstret längst fram.
+
 ## 1.1.1 – 2026-12-28
 
 - Ctrl+Q stoppar även inspelningen, inte bara uppspelningen. Trycket hamnar inte i makrot.

@@ -83,6 +83,9 @@ namespace Twinhand
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool pa);
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] public static extern uint TradFor(IntPtr h, IntPtr ingen);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -109,6 +112,17 @@ namespace Twinhand
         public static string ProcessNamn(IntPtr h)
         {
             try { return System.Diagnostics.Process.GetProcessById((int)ProcessId(h)).ProcessName; } catch { return ""; }
+        }
+
+        // Lägger ett fönster överst och ger det fokus. Windows nekar annars fokus till ett program som inte själv fick det senaste trycket.
+        public static void LaggForst(IntPtr h)
+        {
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); // -2 = HWND_NOTOPMOST: överst nu, men inte för alltid
+            if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
+            uint jag = GetCurrentThreadId(), annan = TradFor(GetForegroundWindow(), IntPtr.Zero);
+            bool kopplad = annan != 0 && annan != jag && AttachThreadInput(jag, annan, true);
+            try { SetForegroundWindow(h); } finally { if (kopplad) AttachThreadInput(jag, annan, false); }
         }
 
         public static IntPtr RotUnder(int x, int y)

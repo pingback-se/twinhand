@@ -185,19 +185,45 @@ namespace Twinhand
         {
             Huvudfonster h = null; int lackt = 0;
             KeyEventHandler lyssna = (s, e) => { if (e.Control && e.KeyCode == Keys.Q) lackt++; };
-            f.Invoke((Action)(() => { f.KeyPreview = true; f.KeyDown += lyssna; h = new Huvudfonster(); h.Show(); h.ProvaVaxlaInspelning(); f.Activate(); tb.Focus(); }));
+            f.Invoke((Action)(() => { f.KeyPreview = true; f.KeyDown += lyssna; h = new Huvudfonster(); h.Show(); h.ProvaVisaRuta(true); h.ProvaVaxlaInspelning(); f.Activate(); tb.Focus(); }));
             Thread.Sleep(400);
             bool spelade = h.SpelarIn;
+            Func<bool> fonster = () => (bool)f.Invoke((Func<bool>)(() => h.Visible));
+            bool gomdIn = !fonster();
+            Func<bool> syns = () => (bool)f.Invoke((Func<bool>)(() => h.RutanNu.Visible));
+            bool rutaIn = syns(), horn = false, igenom = false, rattFokus = false;
+            f.Invoke((Action)(() =>
+            {
+                var r = h.RutanNu; var y = Screen.FromControl(r).WorkingArea;
+                horn = r.Left - y.Left == 12 && r.Top - y.Top == 12 && r.Width > 80 && r.Height > 40;
+                igenom = Win32.RotUnder(r.Left + r.Width / 2, r.Top + r.Height / 2) != r.Handle;
+                rattFokus = Win32.GetForegroundWindow() == f.Handle;
+            }));
+            f.Invoke((Action)(() => h.ProvaVisaRuta(false))); Thread.Sleep(250); bool dold = !syns();
+            f.Invoke((Action)(() => h.ProvaVisaRuta(true)));
             Skicka(0xA2, false); Skicka(0x43, false); Skicka(0x43, true); Skicka(0xA2, true); Thread.Sleep(50);
             Skicka(0x58, false); Skicka(0x58, true); Thread.Sleep(50);
             for (int i = 0; i < 3; i++) { Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true); Thread.Sleep(30); }
             bool slut = VantaTills(() => !h.SpelarIn, 1500); Thread.Sleep(200);
+            bool bortaEfter = !syns();
+            bool forst = (bool)f.Invoke((Func<bool>)(() => h.Visible && h.WindowState == FormWindowState.Normal && Win32.GetForegroundWindow() == h.Handle));
             string vk = null;
             f.Invoke((Action)(() =>
             {
                 vk = string.Join(",", h.StegNu.Where(s => s.Typ == StegTyp.Tangent).Select(s => s.Vk.ToString("X") + (s.Upp ? "u" : "d")));
+                h.StegNu.Clear(); h.StegNu.Add(new Steg { Typ = StegTyp.Paus, Fordrojning = 700 }); h.ProvaSpela();
+            }));
+            Thread.Sleep(300); bool rutaUpp = h.SpelarUpp && syns(), gomdUpp = h.SpelarUpp && !fonster();
+            VantaTills(() => !h.SpelarUpp, 3000); Thread.Sleep(300); bool bortaEfterSpel = !syns();
+            f.Invoke((Action)(() =>
+            {
                 h.StangUtanFraga(); f.KeyDown -= lyssna; f.Activate(); tb.Focus();
             }));
+            kolla(rutaIn && rutaUpp && horn, "rutan syns uppe till vänster vid inspelning och uppspelning (" + rutaIn + ", " + rutaUpp + ", " + horn + ")");
+            kolla(bortaEfter && bortaEfterSpel && dold, "rutan försvinner när det är klart och går att dölja (" + bortaEfter + ", " + bortaEfterSpel + ", " + dold + ")");
+            kolla(gomdIn && gomdUpp, "fönstret och knappen i aktivitetsfältet är borta vid inspelning och uppspelning (" + gomdIn + ", " + gomdUpp + ")");
+            kolla(forst, "fönstret öppnas längst fram när inspelningen avslutas");
+            kolla(igenom && rattFokus, "rutan släpper igenom klick och tar inte fokus (" + igenom + ", " + rattFokus + ")");
             kolla(spelade && slut, "Ctrl+Q stoppar inspelningen");
             kolla(vk == "A2d,43d,43u,A2u,58d,58u", "Ctrl+C är helt i inspelningen och Ctrl+Q är inte med (" + vk + ")");
             kolla(lackt == 0, "Ctrl+Q når inte programmet i förgrunden (" + lackt + ")");
