@@ -40,12 +40,12 @@ namespace Twinhand
         }
 
         // Returnerar -1 om användaren avbryter.
-        public static double Tal(IWin32Window agare, string titel, string fraga, double start, int decimaler = 2)
+        public static double Tal(IWin32Window agare, string titel, string fraga, double start, int decimaler = 2, int min = 0)
         {
             Panel p; Button ok;
             using (var f = Ram(agare, titel, fraga, 160, out p, out ok))
             {
-                var n = new NumericUpDown { Minimum = 0, Maximum = 86400, DecimalPlaces = decimaler, Increment = decimaler == 0 ? 1 : 0.5m, Value = (decimal)Math.Max(0, Math.Min(86400, start)), Width = 120,
+                var n = new NumericUpDown { Minimum = min, Maximum = 86400, DecimalPlaces = decimaler, Increment = decimaler == 0 ? 1 : 0.5m, Value = (decimal)Math.Max(min, Math.Min(86400, start)), Width = 120,
                     BackColor = Huvudfonster.Kort, ForeColor = Huvudfonster.Ink };
                 p.Controls.Add(n);
                 f.Shown += delegate { n.Select(0, n.Text.Length); n.Focus(); };

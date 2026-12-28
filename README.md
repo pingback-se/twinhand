@@ -9,12 +9,15 @@
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
 - **Letar efter en bild på skärmen.** *Hitta bild* väntar tills till exempel en knapp syns och kan klicka på den. *Om bild finns* kör olika steg beroende på om bilden syns eller inte (OM / ANNARS / SLUT OM). Bilden sparas i makrofilen, så klipp inte ut något hemligt.
+- **Upprepar en del.** Markera steg och välj *+ Mer → Upprepa markerade steg*, så körs just de stegen flera gånger.
+- **Styr fönster.** Vänta tills ett fönster finns eller är borta, lägg det längst fram, flytta, minimera, maximera eller stäng det. Fönstret väljs med titel, program eller båda.
+- **Öppnar program, filer, mappar och webbsidor.**
 - **Spela en del av makrot** med pilen bredvid *Spela upp*: ett visst antal gånger, markerade steg, från eller till markören, ett steg i taget, eller allt och sedan fortsätta spela in.
 - **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
 - **Ruta uppe till vänster** visar hela tiden att det spelas in eller upp, vilket steg det är på och hur du stoppar. Den släpper igenom klick och går att stänga av med *Visa ruta*.
 - **Klick som följer fönstret.** Varje klick sparar vilket fönster det gjordes i. Har fönstret flyttats hamnar klicket ändå på rätt ställe.
 - **Redigera stegen:** ändra väntetider, ta bort, flytta, lägg till text, paus eller tangentkombination (t.ex. Ctrl+C). Dubbelklicka på ett steg för att ändra det.
-- **Spara och öppna** makron som vanliga textfiler (`.twinhand`), som går att läsa och ändra för hand.
+- **Spara och öppna** makron som vanliga textfiler (`.twinhand`), som går att läsa och ändra för hand. Omvänt snedstreck skrivs dubbelt i filen (`C:\\Mapp\\fil.xlsx`).
 - Allt som hålls nere när uppspelningen slutar släpps – Ctrl eller musknappen fastnar inte.
 
 ## Kortkommandon
@@ -43,6 +46,8 @@ Hämta `Twinhand.exe` under [Releases](https://github.com/pingback-se/twinhand/r
 - Program som körs som administratör tar inte emot klick och tangenter från ett vanligt program (så fungerar Windows). Starta då Twinhand som administratör också.
 - Vissa spel läser tangentbordet på ett sätt som inte påverkas av inspelade tangenttryck.
 - Använd det till dina egna program och sidor. Många spel och tjänster förbjuder automatisering i sina villkor.
+- Ett makro kan öppna program och skriva på tangentbordet. Öppna bara makrofiler från någon du litar på.
+- Windows låter inte alltid ett program ta fokus. Går det inte att lägga fram ett fönster stoppas makrot, om du inte valt *Fortsätt ändå*.
 
 ## Bygga själv
 
@@ -58,7 +63,7 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 ## In English
 
-Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
+Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images on the screen, repeat parts of a macro, wait for and control windows, open programs and files. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
 ## Licens
 

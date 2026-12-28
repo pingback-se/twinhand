@@ -1,5 +1,14 @@
 # Ändringar
 
+## 1.5.0 – 2026-12-28
+
+- Upprepa markerade steg: lägger UPPREPA och SLUT UPPREPA runt en del av makrot. Går att lägga inuti varandra och ihop med OM.
+- Fönster: vänta tills ett fönster finns eller är borta, lägg det längst fram, flytta eller ändra storlek, minimera, maximera och stäng. Fönstret väljs med titel, program eller båda. Går det inte stoppas makrot, eller fortsätter om man valt det.
+- Öppna program, fil, mapp eller webbsida, med eventuella tillägg till programmet.
+- Alla tre finns under "+ Mer". Fönstret är lite bredare för att få plats med knappen.
+- Rättat: mycket snabba makron kunde göra att fönstret svarade långsamt.
+- Makron med de nya stegen går inte att öppna i 1.4.0 och äldre.
+
 ## 1.4.0 – 2026-12-28
 
 - Hitta bild på skärmen: väntar tills bilden syns och kan flytta musen dit, klicka, dubbelklicka eller högerklicka. Hittas den inte stoppas makrot, eller fortsätter om man valt det.

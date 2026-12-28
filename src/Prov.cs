@@ -36,10 +36,12 @@ namespace Twinhand
                 try { StoppaInspelning(f, tb, kolla); } catch (Exception e) { kolla(false, "stoppa inspelning: " + e.Message); }
                 try { Spelmenyn(f, tb, kolla); } catch (Exception e) { kolla(false, "spelmenyn: " + e.Message); }
                 try { Bilder(f, tb, kolla); } catch (Exception e) { kolla(false, "bilder: " + e.Message); }
+                try { Slingor(f, tb, kolla); } catch (Exception e) { kolla(false, "slingor: " + e.Message); }
+                try { FonsterOchProgram(f, tb, kolla); } catch (Exception e) { kolla(false, "fönster: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
-            var slut = DateTime.UtcNow.AddSeconds(90);
+            var slut = DateTime.UtcNow.AddSeconds(150);
             while (arbete.IsAlive && DateTime.UtcNow < slut) { Application.DoEvents(); Thread.Sleep(5); }
             if (arbete.IsAlive) kolla(false, "självtestet tog för lång tid");
             f.Close();
@@ -312,6 +314,95 @@ namespace Twinhand
             bool synlig = !BildMall.FranSkarm(yta).Px.SequenceEqual(fore.Px);
             ui(() => { ruta.Dispose(); f.Controls.Remove(pb); tb.Focus(); });
             kolla(undantag && osynlig && synlig, "statusrutan skymmer inte det makrot letar efter (" + undantag + ", " + osynlig + ", " + synlig + ")");
+        }
+
+        static Steg Skriv(string t) { return new Steg { Typ = StegTyp.Text, Text = t }; }
+        static Steg Ny(StegTyp t) { return new Steg { Typ = t }; }
+        static Steg Upp(int n) { return new Steg { Typ = StegTyp.Upprepa, Antal = n }; }
+
+        // Kör stegen och lämnar tillbaka det som skrevs i textrutan. fel = felmeddelandet, null om det gick bra.
+        static string KorSteg(Form f, TextBox tb, out string fel, params Steg[] steg)
+        {
+            f.Invoke((Action)(() => { tb.Clear(); f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); }));
+            string e = null; var u = new Uppspelare(); u.Klar += (s, x) => e = x;
+            var m = new Makrot { FoljFonster = false }; m.Steg.AddRange(steg); for (int i = 0; i < steg.Length; i++) steg[i].Rad = i + 1;
+            u.KorNu(m); Thread.Sleep(200); fel = e;
+            return (string)tb.Invoke((Func<string>)(() => tb.Text));
+        }
+
+        // Upprepa en del, även inuti varandra.
+        static void Slingor(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            string fel; Steg slut = Ny(StegTyp.SlutUpprepa);
+            var nastlad = KorSteg(f, tb, out fel, Upp(2), Skriv("a"), Upp(3), Skriv("b"), slut.Kopia(), slut.Kopia(), Skriv("!"));
+            var losa = KorSteg(f, tb, out fel, Skriv("x"), slut.Kopia(), Upp(5), Skriv("y")); // en del av ett makro: lösa ändar spelas en gång
+            kolla(nastlad == "abbbabbb!" && losa == "xy", "upprepa en del, även inuti varandra (" + nastlad + ", " + losa + ")");
+
+            var m = new Makrot(); m.Steg.AddRange(new[] { Upp(3), Skriv("a"), Upp(2), Skriv("b"), slut.Kopia(), slut.Kopia(), Skriv("c") });
+            m.Steg[1].Fordrojning = 10; m.Steg[3].Fordrojning = 100; m.Steg[6].Fordrojning = 1000; int felrad; int block = m.Block(out felrad).Count;
+            kolla(m.TotalTid == 1630 && block == 2 && felrad == -1 && m.Indrag(3) == 2 && m.Indrag(4) == 1 && m.Indrag(6) == 0, "tid, par och indrag för upprepade delar (" + m.TotalTid + ")");
+            var kors = new Makrot(); kors.Steg.AddRange(new[] { Ny(StegTyp.OmBild), Upp(2), Ny(StegTyp.SlutOm), slut.Kopia() }); kors.Block(out felrad); int k1 = felrad;
+            kors.Steg.RemoveAt(2); kors.Steg.RemoveAt(2); kors.Steg.RemoveAt(0); kors.Block(out felrad);
+            kolla(k1 == 2 && felrad == 0, "block som korsar varandra eller saknar slut upptäcks (" + k1 + ", " + felrad + ")");
+
+            string rader = null, nekad = null, kvar = null; int markor = 0; Huvudfonster h = null;
+            f.Invoke((Action)(() =>
+            {
+                h = new Huvudfonster(); h.Show(); foreach (var t in "abcd") h.StegNu.Add(Skriv(t.ToString()));
+                h.ProvaUpprepa(1, 2, 4); rader = string.Join(",", h.StegNu.Select(s => s.Typ)); markor = h.MarkorNu;
+                h.ProvaUpprepa(0, 2, 2); nekad = string.Join(",", h.StegNu.Select(s => s.Typ)); // a + UPPREPA-raden: skulle korsa
+                h.ProvaTaBort(4); kvar = string.Join(",", h.StegNu.Select(s => s.Text)); h.StangUtanFraga(); f.Activate();
+            }));
+            kolla(rader == "Text,Upprepa,Text,Text,SlutUpprepa,Text" && markor == 4 && nekad == rader && kvar == "a,b,c,d", "upprepa läggs runt markerade steg och tas bort som ett par (" + rader + "/" + markor + " → " + kvar + ")");
+
+            // En lång slinga utan väntetider får inte låsa fönstret, och ska gå att stoppa.
+            bool svarar = false, stoppad = false;
+            f.Invoke((Action)(() => { h = new Huvudfonster(); h.Show(); h.ProvaVisaRuta(true); h.StegNu.AddRange(new[] { Upp(99999), Upp(99999), Ny(StegTyp.Paus), slut.Kopia(), slut.Kopia() }); h.ProvaSpela(); }));
+            Thread.Sleep(1500); var ur = Stopwatch.StartNew(); f.Invoke((Action)(() => svarar = h.SpelarUpp)); long ms = ur.ElapsedMilliseconds;
+            Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true); stoppad = VantaTills(() => !h.SpelarUpp, 1500); Thread.Sleep(200);
+            f.Invoke((Action)(() => { h.StangUtanFraga(); f.Activate(); }));
+            kolla(svarar && ms < 500 && stoppad, "en lång slinga låser inte fönstret och Ctrl+Q stoppar den (" + ms + " ms)");
+        }
+
+        // Fönstersteg mot ett eget fönster, och öppna program.
+        static void FonsterOchProgram(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            string fel, namn = "Provmål " + Guid.NewGuid().ToString("N").Substring(0, 8); Form g = null; bool stangd = false;
+            Func<FonsterVal, Steg> steg = v => new Steg { Typ = StegTyp.Fonster, Gor = v, FTitel = namn.ToUpper(), VantaMax = 400 };
+            Action oppna = () => f.Invoke((Action)(() => { g = new Form { Text = namn + " – fil.txt", StartPosition = FormStartPosition.Manual, Location = new Point(300, 420), Size = new Size(400, 250) }; g.FormClosed += delegate { stangd = true; }; g.Show(); }));
+            Func<Func<bool>, bool> nu = v => VantaTills(() => (bool)f.Invoke(v), 2000);
+
+            var saknas = KorSteg(f, tb, out fel, steg(FonsterVal.Vanta), Skriv("x")); bool stopp = saknas == "" && fel != null && fel.Contains(namn.ToUpper());
+            var anda = steg(FonsterVal.Vanta); anda.StoppaOmMiss = false; var vidare = KorSteg(f, tb, out fel, anda, Skriv("x")); bool gick = vidare == "x" && fel == null;
+            var borta = KorSteg(f, tb, out fel, steg(FonsterVal.VantaBorta), Skriv("x"));
+            kolla(stopp && gick && borta == "x" && fel == null, "saknat fönster stoppar makrot, eller fortsätter om man valt det");
+
+            var tr = new Thread(() => { Thread.Sleep(600); oppna(); }); tr.Start();
+            var lang = steg(FonsterVal.Vanta); lang.VantaMax = 5000; var ur = Stopwatch.StartNew(); KorSteg(f, tb, out fel, lang); tr.Join();
+            kolla(fel == null && g != null && ur.ElapsedMilliseconds > 500, "väntar in ett fönster som öppnas senare (" + ur.ElapsedMilliseconds + " ms)");
+            bool fp = Fonster.Hitta(namn, Process.GetCurrentProcess().ProcessName + ".EXE") != IntPtr.Zero && Fonster.Hitta(namn, "finns-inte") == IntPtr.Zero && Fonster.Hitta("", " ") == IntPtr.Zero;
+            KorSteg(f, tb, out fel, steg(FonsterVal.VantaBorta)); kolla(fp && fel != null, "programnamnet stämmer av fönstret, och ett fönster som är kvar räknas inte som borta");
+
+            KorSteg(f, tb, out fel, steg(FonsterVal.Fram)); kolla(fel == null && nu(() => Win32.GetForegroundWindow() == g.Handle), "lägger fönstret längst fram (" + fel + ")");
+            var fl = steg(FonsterVal.Flytta); fl.X = 220; fl.Y = 330; fl.Bredd = 460; fl.Hojd = 280; KorSteg(f, tb, out fel, fl); bool flyttad = nu(() => g.Bounds == new Rectangle(220, 330, 460, 280));
+            fl.X = 240; fl.Bredd = 0; KorSteg(f, tb, out fel, fl); bool bara = nu(() => g.Bounds == new Rectangle(240, 330, 460, 280));
+            kolla(flyttad && bara, "flyttar fönstret, med och utan ny storlek (" + f.Invoke((Func<string>)(() => g.Bounds.ToString())) + ")");
+            KorSteg(f, tb, out fel, steg(FonsterVal.Maximera)); bool max = nu(() => g.WindowState == FormWindowState.Maximized);
+            KorSteg(f, tb, out fel, steg(FonsterVal.Minimera)); bool min = nu(() => g.WindowState == FormWindowState.Minimized);
+            KorSteg(f, tb, out fel, steg(FonsterVal.Fram)); bool upp = nu(() => g.WindowState != FormWindowState.Minimized && Win32.GetForegroundWindow() == g.Handle);
+            kolla(max && min && upp, "maximerar, minimerar och tar fram ett minimerat fönster (" + max + ", " + min + ", " + upp + ")");
+            KorSteg(f, tb, out fel, steg(FonsterVal.Stang), steg(FonsterVal.VantaBorta)); kolla(fel == null && stangd, "stänger fönstret");
+
+            var fil = Path.Combine(Path.GetTempPath(), namn.Replace(' ', '-') + ".txt");
+            KorSteg(f, tb, out fel, new Steg { Typ = StegTyp.Oppna, Text = "%ComSpec%", Argument = "/c echo hej> \"%TEMP%\\" + Path.GetFileName(fil) + "\"" });
+            bool oppnade = fel == null && VantaTills(() => File.Exists(fil), 8000); Thread.Sleep(500); try { File.Delete(fil); } catch { }
+            string fel2; var efterFel = KorSteg(f, tb, out fel2, new Steg { Typ = StegTyp.Oppna, Text = "finns-inte-" + namn }, Skriv("x"));
+            kolla(oppnade && fel2 != null && efterFel == "", "öppnar ett program med tillägg, och stoppar om det inte finns (" + oppnade + ", " + fel2 + ")");
+
+            var m = new Makrot(); fl.FTitel = "a=b\tc"; fl.FProcess = "app"; m.Steg.AddRange(new[] { fl, Upp(7), new Steg { Typ = StegTyp.Oppna, Text = "C:\\ny mapp\\t.txt", Argument = "/a \"b c\"" }, Ny(StegTyp.SlutUpprepa) });
+            var skrivet = m.TillText(); var last = Makrot.FranText(skrivet);
+            kolla(last.TillText() == skrivet && last.Steg[0].FTitel == "a=b\tc" && last.Steg[0].Gor == FonsterVal.Flytta && last.Steg[0].Hojd == 280 && last.Steg[1].Antal == 7 && last.Steg[2].Text == "C:\\ny mapp\\t.txt" && last.Steg[2].Argument == "/a \"b c\"", "de nya stegen sparas och läses");
+            f.Invoke((Action)(() => { f.Activate(); tb.Focus(); })); Thread.Sleep(200);
         }
 
         // Valen i menyn bredvid Spela upp, i det riktiga huvudfönstret. Stegen skriver a–e i textrutan.

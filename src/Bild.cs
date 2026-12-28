@@ -196,22 +196,18 @@ namespace Twinhand
     }
 
     // Inställningarna för "Hitta bild" och "Om bild finns".
-    public class BildDialog : Form
+    public class BildDialog : StegDialog
     {
         readonly Steg s; readonly bool om;
         readonly PictureBox visa; readonly NumericUpDown tolerans, vanta; readonly ComboBox mus, miss; readonly CheckBox inte, annars;
-        readonly RadioButton hela, del; readonly Label omradetext, svar; readonly Knappen ok, prova, valjDel;
+        readonly RadioButton hela, del; readonly Label omradetext, svar; readonly Knappen prova, valjDel;
         BildMall mall; Rectangle omrade;
 
         public bool MedAnnars { get { return annars.Checked; } }
 
-        public BildDialog(Steg steg, bool nytt)
+        public BildDialog(Steg steg, bool nytt) : base(steg.Typ == StegTyp.OmBild ? Sprak.S("Om bild finns", "If image is found") : Sprak.S("Hitta bild på skärmen", "Find image on the screen"), 452)
         {
             s = steg; om = s.Typ == StegTyp.OmBild; mall = s.Bild; omrade = s.Omrade;
-            Text = om ? Sprak.S("Om bild finns", "If image is found") : Sprak.S("Hitta bild på skärmen", "Find image on the screen");
-            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-            BackColor = Huvudfonster.Bg; ForeColor = Huvudfonster.Ink; Font = new Font("Segoe UI", 9.5f);
-            AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96); ClientSize = new Size(520, 452);
 
             Text2(om ? Sprak.S("Stegen mellan OM och SLUT OM körs bara om bilden finns på skärmen.", "The steps between IF and END IF only run if the image is on the screen.")
                      : Sprak.S("Makrot väntar tills bilden syns på skärmen och går sedan vidare.", "The macro waits until the image is visible, then goes on."), 18, 14, 484);
@@ -246,26 +242,9 @@ namespace Twinhand
 
             svar = Text2("", 126, 408, 172, 36); svar.ForeColor = Huvudfonster.Bärnsten;
             prova = Knapp2(Sprak.S("Prova nu", "Test now"), 18, 404, 100, delegate { Prova(); });
-            ok = new Knappen("OK", Huvudfonster.Bärnsten, Color.FromArgb(30, 20, 10)) { Width = 96, Location = new Point(304, 404), DialogResult = DialogResult.OK };
-            var avbryt = new Knappen(Sprak.S("Avbryt", "Cancel"), Huvudfonster.Kort, Huvudfonster.Ink) { Width = 96, Location = new Point(406, 404), DialogResult = DialogResult.Cancel };
-            Controls.Add(ok); Controls.Add(avbryt); AcceptButton = ok; CancelButton = avbryt;
+            OkAvbryt(404);
             FormClosing += (o, e) => { if (DialogResult == DialogResult.OK) Las(); };
             VisaBild(); VisaOmrade();
-        }
-
-        Label Text2(string t, int x, int y, int w, int h = 20) { var l = new Label { Text = t, Location = new Point(x, y), Size = new Size(w, h), ForeColor = Huvudfonster.Mjuk }; Controls.Add(l); return l; }
-        Knappen Knapp2(string t, int x, int y, int w, EventHandler e) { var k = new Knappen(t, Huvudfonster.Kort, Huvudfonster.Ink) { Location = new Point(x, y), Width = w }; k.Click += e; Controls.Add(k); return k; }
-        CheckBox Kryss(string t, int x, int y, bool p) { var c = new CheckBox { Text = t, Location = new Point(x, y), AutoSize = true, Checked = p }; Controls.Add(c); return c; }
-        RadioButton Radio(string t, int x, int y, bool p) { var c = new RadioButton { Text = t, Location = new Point(x, y), AutoSize = true, Checked = p }; Controls.Add(c); return c; }
-        NumericUpDown Tal(int x, int y, int max, int dec, decimal v)
-        {
-            var n = new NumericUpDown { Location = new Point(x, y), Width = 78, Maximum = max, DecimalPlaces = dec, Value = Math.Max(0, Math.Min(max, v)), BackColor = Huvudfonster.Kort, ForeColor = Huvudfonster.Ink, BorderStyle = BorderStyle.FixedSingle };
-            Controls.Add(n); return n;
-        }
-        ComboBox Val(int x, int y, int vald, params string[] t)
-        {
-            var c = new ComboBox { Location = new Point(x, y), Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Huvudfonster.Kort, ForeColor = Huvudfonster.Ink, DrawMode = DrawMode.OwnerDrawFixed };
-            c.DrawItem += Huvudfonster.RitaVal; c.Items.AddRange(t); c.SelectedIndex = vald; Controls.Add(c); return c;
         }
 
         void VisaBild()

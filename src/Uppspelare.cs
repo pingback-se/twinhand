@@ -8,7 +8,7 @@ namespace Twinhand
     public class Uppspelare
     {
         Thread trad;
-        volatile bool stopp, paus, letar;
+        volatile bool stopp, paus, letar, vantarFonster;
         Skarm skarm;
         long egenPlats = long.MinValue; // senaste platsen makrot flyttade musen till
         readonly HashSet<int> nereTangenter = new HashSet<int>();
@@ -21,6 +21,7 @@ namespace Twinhand
         public int AntalSteg { get; private set; }
         public bool Pausad { get { return paus && !stopp && Spelar; } }
         public bool Letar { get { return letar; } }              // väntar på en bild
+        public bool VantarFonster { get { return vantarFonster; } }
         public bool SenasteVillkor { get; private set; }         // hur det senaste OM-steget föll ut
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
@@ -32,6 +33,7 @@ namespace Twinhand
             foreach (var s in m.Steg) kopia.Steg.Add(s.Kopia());
             stopp = paus = false; Upprepa = kopia.Upprepa; AntalSteg = kopia.Steg.Count;
             trad = new Thread(() => { VantaPaStart(); Kor(kopia); }) { IsBackground = true, Name = "Uppspelning" };
+            trad.SetApartmentState(ApartmentState.STA); // att öppna filer och webbsidor går genom Utforskarens tillägg, som kräver det
             trad.Start();
         }
 
@@ -62,6 +64,7 @@ namespace Twinhand
                 for (int varv = 1; !stopp && (m.Upprepa == 0 || varv <= m.Upprepa); varv++)
                 {
                     var varvtid = System.Diagnostics.Stopwatch.StartNew();
+                    var kvar = new Dictionary<int, int>(); // varv kvar för varje UPPREPA, räknat med det som pågår
                     for (int i = 0; i < m.Steg.Count && !stopp; )
                     {
                         var a = Framsteg; if (a != null) a(i, varv);
@@ -70,13 +73,20 @@ namespace Twinhand
                         bool sant = true;
                         if (m.Steg[i].ArBild) SenasteVillkor = sant = LetaBild(m.Steg[i]);
                         else Utfor(m.Steg[i], m.FoljFonster);
+                        if (stopp) break;
+                        if (m.Steg[i].Typ == StegTyp.Upprepa) kvar[i] = m.Steg[i].Antal;
+                        else if (m.Steg[i].Typ == StegTyp.SlutUpprepa)
+                        {
+                            int start = m.UpprepaStart(i), n;
+                            if (start >= 0 && kvar.TryGetValue(start, out n) && n > 1) { kvar[start] = n - 1; i = start + 1; continue; }
+                        }
                         i = m.Nasta(i, sant);
                     }
                     if (m.Upprepa == 0 && varvtid.ElapsedMilliseconds < 10) Vanta(10); // ett tomt makro i oändlig loop får inte låsa datorn
                 }
             }
             catch (Exception e) { fel = e.Message; }
-            finally { letar = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
+            finally { letar = vantarFonster = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
             var k = Klar; if (k != null) k(stopp, fel);
             return fel == null;
         }
@@ -113,6 +123,48 @@ namespace Twinhand
                 }
             }
             return sant;
+        }
+
+        // Väntar in fönstret (eller att det försvinner) och gör det som är valt. Tiden står stilla under paus.
+        void GorFonster(Steg s)
+        {
+            var slut = DateTime.UtcNow.AddMilliseconds(s.VantaMax);
+            IntPtr h = IntPtr.Zero; bool klart = false;
+            vantarFonster = true;
+            while (!stopp)
+            {
+                h = Fonster.Hitta(s.FTitel, s.FProcess); klart = (h != IntPtr.Zero) != (s.Gor == FonsterVal.VantaBorta);
+                if (klart || DateTime.UtcNow >= slut) break;
+                slut += Vanta(100);
+            }
+            vantarFonster = false;
+            if (stopp) return;
+            string fel = klart ? null : s.Gor == FonsterVal.VantaBorta ? Sprak.S("Rad {0}: fönstret {1} finns fortfarande kvar, så makrot stoppades.", "Row {0}: the window {1} is still there, so the macro was stopped.")
+                : Sprak.S("Rad {0}: fönstret {1} hittades inte, så makrot stoppades.", "Row {0}: the window {1} was not found, so the macro was stopped.");
+            if (klart)
+                switch (s.Gor)
+                {
+                    case FonsterVal.Fram:
+                        // Kommer det inte fram skulle nästa text eller klick hamna i fel program.
+                        for (int n = 0; n < 10 && !stopp && !Fonster.ArForst(h); n++) { Fonster.LaggForst(h); Vanta(100); }
+                        if (!stopp && !Fonster.ArForst(h)) fel = Sprak.S("Rad {0}: Windows lät inte fönstret {1} läggas längst fram, så makrot stoppades.", "Row {0}: Windows did not allow the window {1} to be brought to the front, so the macro was stopped.");
+                        break;
+                    case FonsterVal.Flytta: Fonster.Flytta(h, s.X, s.Y, s.Bredd, s.Hojd); break;
+                    case FonsterVal.Minimera: Fonster.Minimera(h); break;
+                    case FonsterVal.Maximera: Fonster.Maximera(h); break;
+                    case FonsterVal.Stang: Fonster.Stang(h); break;
+                }
+            if (fel != null && s.StoppaOmMiss && !stopp) throw new InvalidOperationException(string.Format(fel, s.Rad, s.FonsterNamn()));
+        }
+
+        // Öppnar ett program, en fil, en mapp eller en webbsida, precis som när man dubbelklickar på den.
+        public static void Oppna(string vad, string argument)
+        {
+            vad = Environment.ExpandEnvironmentVariables((vad ?? "").Trim().Trim('"'));
+            if (vad.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) vad = "https://" + vad;
+            var i = new System.Diagnostics.ProcessStartInfo(vad, Environment.ExpandEnvironmentVariables(argument ?? "")) { UseShellExecute = true };
+            try { if (System.IO.Path.IsPathRooted(vad) && System.IO.File.Exists(vad)) i.WorkingDirectory = System.IO.Path.GetDirectoryName(vad); } catch (ArgumentException) { }
+            using (System.Diagnostics.Process.Start(i)) { }
         }
 
         // Returnerar hur länge det var pausat.
@@ -156,6 +208,11 @@ namespace Twinhand
                 case StegTyp.Tangent:
                     Win32.Tangent((ushort)s.Vk, (ushort)s.Scan, s.Utokad, s.Upp);
                     if (s.Upp) nereTangenter.Remove(s.Vk); else nereTangenter.Add(s.Vk);
+                    break;
+                case StegTyp.Fonster: GorFonster(s); break;
+                case StegTyp.Oppna:
+                    try { Oppna(s.Text, s.Argument); }
+                    catch (Exception e) { throw new InvalidOperationException(string.Format(Sprak.S("Rad {0}: det gick inte att öppna {1}. ", "Row {0}: could not open {1}. "), s.Rad, s.Text) + e.Message); }
                     break;
                 case StegTyp.Text:
                     foreach (var c in s.Text)

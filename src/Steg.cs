@@ -8,7 +8,8 @@ using System.Windows.Forms;
 
 namespace Twinhand
 {
-    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm }
+    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm, Upprepa, SlutUpprepa, Fonster, Oppna }
+    public enum FonsterVal { Vanta, VantaBorta, Fram, Flytta, Minimera, Maximera, Stang }
     public enum BildMus { Inget, Flytta, Klicka, Dubbelklicka, Hogerklicka }
     public enum Knapp { Vanster, Hoger, Mitten, X1, X2 }
 
@@ -29,10 +30,12 @@ namespace Twinhand
         public string Text = "";
         // bild på skärmen
         public BildMall Bild; public int Tolerans = 10, VantaMax; public bool Inte, StoppaOmMiss = true; public BildMus BildMus; public System.Drawing.Rectangle Omrade; // tomt = hela skärmen
+        // upprepa en del, fönster (FTitel och FProcess säger vilket, X och Y vart det flyttas) och öppna (Text = vad)
+        public int Antal = 2; public FonsterVal Gor; public int Bredd, Hojd; public string Argument = "";
         public int Rad; // radnummer i listan, för felmeddelanden
 
         public bool ArBild { get { return Typ == StegTyp.HittaBild || Typ == StegTyp.OmBild; } }
-        public bool ArBlock { get { return Typ == StegTyp.OmBild || Typ == StegTyp.Annars || Typ == StegTyp.SlutOm; } }
+        public bool ArBlock { get { return Typ == StegTyp.OmBild || Typ == StegTyp.Annars || Typ == StegTyp.SlutOm || Typ == StegTyp.Upprepa || Typ == StegTyp.SlutUpprepa; } }
 
         public bool ArMus { get { return Typ == StegTyp.Musknapp || Typ == StegTyp.Flytta || Typ == StegTyp.Hjul; } }
 
@@ -51,8 +54,33 @@ namespace Twinhand
                 case StegTyp.OmBild: return Inte ? Sprak.S("OM bilden INTE finns", "IF image is NOT found") + BildVal() : Sprak.S("OM bilden finns", "IF image is found") + BildVal();
                 case StegTyp.Annars: return Sprak.S("ANNARS", "ELSE");
                 case StegTyp.SlutOm: return Sprak.S("SLUT OM", "END IF");
+                case StegTyp.Upprepa: return Sprak.S("UPPREPA ", "REPEAT ") + Antal + Sprak.S(" gånger", " times");
+                case StegTyp.SlutUpprepa: return Sprak.S("SLUT UPPREPA", "END REPEAT");
+                case StegTyp.Fonster: return FonsterText();
+                case StegTyp.Oppna: return Sprak.S("Öppna  ", "Open  ") + Kort(Text, 70) + (Argument.Length > 0 ? "  " + Kort(Argument, 50) : "");
                 default: return Sprak.S("Paus", "Pause");
             }
+        }
+
+        static string Kort(string t, int max) { return t.Length > max ? t.Substring(0, max) + "…" : t; }
+
+        // Vilket fönster steget gäller, i ord.
+        public string FonsterNamn() { return FTitel.Length > 0 ? "\"" + Kort(FTitel, 45) + "\"" + (FProcess.Length > 0 ? " (" + FProcess + ")" : "") : FProcess; }
+
+        string FonsterText()
+        {
+            var n = FonsterNamn();
+            switch (Gor)
+            {
+                case FonsterVal.Vanta: n = Sprak.S("Vänta på fönstret ", "Wait for window ") + n; break;
+                case FonsterVal.VantaBorta: n = Sprak.S("Vänta tills fönstret är borta: ", "Wait until window is gone: ") + n; break;
+                case FonsterVal.Fram: n = Sprak.S("Lägg fönstret längst fram: ", "Bring window to front: ") + n; break;
+                case FonsterVal.Flytta: n = Sprak.S("Flytta fönstret ", "Move window ") + n + Sprak.S(" till ", " to ") + X + ", " + Y + (Bredd > 0 && Hojd > 0 ? "  ·  " + Bredd + " × " + Hojd : ""); break;
+                case FonsterVal.Minimera: n = Sprak.S("Minimera fönstret ", "Minimise window ") + n; break;
+                case FonsterVal.Maximera: n = Sprak.S("Maximera fönstret ", "Maximise window ") + n; break;
+                default: n = Sprak.S("Stäng fönstret ", "Close window ") + n; break;
+            }
+            return VantaMax > 0 ? n + Sprak.S("  ·  väntar högst ", "  ·  waits up to ") + (VantaMax / 1000.0).ToString("0.#") + " s" : n;
         }
 
         string BildVal()
@@ -151,16 +179,36 @@ namespace Twinhand
             return Steg.Count;
         }
 
-        // OM-, ANNARS- och SLUT OM-raderna som hör ihop, och raden som är fel om något saknas (-1 = inget fel).
+        static bool Borjar(StegTyp t) { return t == StegTyp.OmBild || t == StegTyp.Upprepa; }
+        static bool Slutar(StegTyp t) { return t == StegTyp.SlutOm || t == StegTyp.SlutUpprepa; }
+
+        // Raden med UPPREPA som hör till SLUT UPPREPA på raden slut (-1 = finns inte med, till exempel när bara en del spelas).
+        public int UpprepaStart(int slut)
+        {
+            int djup = 0;
+            for (int j = slut - 1; j >= 0; j--)
+            {
+                if (Steg[j].Typ == StegTyp.SlutUpprepa) djup++;
+                else if (Steg[j].Typ == StegTyp.Upprepa && djup-- == 0) return j;
+            }
+            return -1;
+        }
+
+        // Raderna som hör ihop (OM, ANNARS och SLUT OM, eller UPPREPA och SLUT UPPREPA), och raden som är fel om något
+        // saknas eller om två block korsar varandra (-1 = inget fel).
         public List<int[]> Block(out int felRad)
         {
             var klara = new List<int[]>(); var oppna = new Stack<List<int>>(); felRad = -1;
             for (int i = 0; i < Steg.Count; i++)
             {
                 var t = Steg[i].Typ;
-                if (t == StegTyp.OmBild) oppna.Push(new List<int> { i });
-                else if (t == StegTyp.Annars) { if (oppna.Count == 0 || oppna.Peek().Count > 1) { if (felRad < 0) felRad = i; } else oppna.Peek().Add(i); }
-                else if (t == StegTyp.SlutOm) { if (oppna.Count == 0) { if (felRad < 0) felRad = i; } else { var b = oppna.Pop(); b.Add(i); klara.Add(b.ToArray()); } }
+                if (Borjar(t)) { oppna.Push(new List<int> { i }); continue; }
+                if (t != StegTyp.Annars && !Slutar(t)) continue;
+                var b = oppna.Count > 0 ? oppna.Peek() : null;
+                bool passar = b != null && Steg[b[0]].Typ == (t == StegTyp.SlutUpprepa ? StegTyp.Upprepa : StegTyp.OmBild) && (t != StegTyp.Annars || b.Count == 1);
+                if (!passar) { if (felRad < 0) felRad = i; continue; }
+                b.Add(i);
+                if (Slutar(t)) { oppna.Pop(); klara.Add(b.ToArray()); }
             }
             if (oppna.Count > 0 && felRad < 0) felRad = oppna.Peek()[0];
             return klara;
@@ -170,11 +218,25 @@ namespace Twinhand
         public int Indrag(int rad)
         {
             int n = 0;
-            for (int i = 0; i < rad; i++) { if (Steg[i].Typ == StegTyp.OmBild) n++; else if (Steg[i].Typ == StegTyp.SlutOm && n > 0) n--; }
-            return n > 0 && (Steg[rad].Typ == StegTyp.Annars || Steg[rad].Typ == StegTyp.SlutOm) ? n - 1 : n;
+            for (int i = 0; i < rad; i++) { if (Borjar(Steg[i].Typ)) n++; else if (Slutar(Steg[i].Typ) && n > 0) n--; }
+            return n > 0 && (Steg[rad].Typ == StegTyp.Annars || Slutar(Steg[rad].Typ)) ? n - 1 : n;
         }
 
-        public int TotalTid { get { return Steg.Sum(s => s.Fordrojning); } }
+        // Väntetiderna för ett varv, med upprepade delar räknade så många gånger som de körs.
+        public double TotalTid
+        {
+            get
+            {
+                double tid = 0, ganger = 1; var fore = new Stack<double>();
+                foreach (var s in Steg)
+                {
+                    tid += s.Fordrojning * ganger;
+                    if (s.Typ == StegTyp.Upprepa) { fore.Push(ganger); ganger *= s.Antal; }
+                    else if (s.Typ == StegTyp.SlutUpprepa && fore.Count > 0) ganger = fore.Pop();
+                }
+                return tid;
+            }
+        }
 
         public void TaBortMusrorelser()
         {
@@ -223,6 +285,13 @@ namespace Twinhand
                         b.Append("\tpng=").Append(Convert.ToBase64String(s.Bild.Png)); break;
                     case StegTyp.Annars: b.Append("annars"); break;
                     case StegTyp.SlutOm: b.Append("slutom"); break;
+                    case StegTyp.Upprepa: b.Append("upprepa\t").Append(s.Antal); break;
+                    case StegTyp.SlutUpprepa: b.Append("slutupprepa"); break;
+                    case StegTyp.Oppna: b.Append("oppna\t").Append(Fly(s.Text)).Append('\t').Append(Fly(s.Argument)); break;
+                    case StegTyp.Fonster:
+                        b.Append("fonster\tgor=").Append(s.Gor).Append("\ttitel=").Append(Fly(s.FTitel)).Append("\tprogram=").Append(Fly(s.FProcess)).Append("\tvanta=").Append(s.VantaMax).Append("\tstoppa=").Append(s.StoppaOmMiss ? 1 : 0);
+                        if (s.Gor == FonsterVal.Flytta) b.Append("\tplats=").Append(s.X).Append(',').Append(s.Y).Append(',').Append(s.Bredd).Append(',').Append(s.Hojd);
+                        break;
                     default: b.Append("paus"); break;
                 }
                 if (s.ArMus && s.HarFonster)
@@ -267,6 +336,26 @@ namespace Twinhand
                         case "paus": s.Typ = StegTyp.Paus; break;
                         case "annars": s.Typ = StegTyp.Annars; break;
                         case "slutom": s.Typ = StegTyp.SlutOm; break;
+                        case "upprepa": s.Typ = StegTyp.Upprepa; s.Antal = Math.Max(1, int.Parse(f[2], ci)); i = 3; break;
+                        case "slutupprepa": s.Typ = StegTyp.SlutUpprepa; break;
+                        case "oppna": s.Typ = StegTyp.Oppna; s.Text = Avfly(f[2]); s.Argument = f.Length > 3 ? Avfly(f[3]) : ""; i = f.Length; break;
+                        case "fonster":
+                            s.Typ = StegTyp.Fonster;
+                            foreach (var kv in f.Skip(2))
+                            {
+                                var d = kv.Split(new[] { '=' }, 2); if (d.Length < 2) continue;
+                                switch (d[0])
+                                {
+                                    case "gor": s.Gor = (FonsterVal)Enum.Parse(typeof(FonsterVal), d[1]); break;
+                                    case "titel": s.FTitel = Avfly(d[1]); break;
+                                    case "program": s.FProcess = Avfly(d[1]); break;
+                                    case "vanta": s.VantaMax = int.Parse(d[1], ci); break;
+                                    case "stoppa": s.StoppaOmMiss = d[1] == "1"; break;
+                                    case "plats": var pl = d[1].Split(',').Select(v => int.Parse(v, ci)).ToArray(); s.X = pl[0]; s.Y = pl[1]; s.Bredd = pl[2]; s.Hojd = pl[3]; break;
+                                }
+                            }
+                            if (s.FTitel.Trim().Length == 0 && s.FProcess.Trim().Length == 0) throw new InvalidDataException(Sprak.S("fönstret saknas", "the window is missing"));
+                            i = f.Length; break;
                         case "hittabild": case "ombild":
                             s.Typ = f[1] == "ombild" ? StegTyp.OmBild : StegTyp.HittaBild;
                             foreach (var kv in f.Skip(2))
