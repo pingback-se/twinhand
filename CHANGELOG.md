@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.3.0 – 2026-12-28
+
+- Meny bredvid Spela upp: spela ett visst antal gånger, markerade steg, från markören till slutet, från början till markören, steget vid markören och gå till nästa, eller allt och fortsätt sedan spela in.
+- Steg för steg håller ihop tryck och släpp, så att Ctrl+C spelas som en enhet.
+- Uppspelningen väntar tills du har släppt kortkommandot som startade den.
+
 ## 1.2.0 – 2026-12-28
 
 - Ruta uppe till vänster som syns under inspelning, uppspelning och paus, med tid eller steg och kortkommandon. Den släpper igenom klick. Stängs av med "Visa ruta" i fönstret eller i menyn vid klockan, och valet sparas.

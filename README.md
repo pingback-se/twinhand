@@ -8,6 +8,7 @@
 
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
+- **Spela en del av makrot** med pilen bredvid *Spela upp*: ett visst antal gånger, markerade steg, från eller till markören, ett steg i taget, eller allt och sedan fortsätta spela in.
 - **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
 - **Ruta uppe till vänster** visar hela tiden att det spelas in eller upp, vilket steg det är på och hur du stoppar. Den släpper igenom klick och går att stänga av med *Visa ruta*.
 - **Klick som följer fönstret.** Varje klick sparar vilket fönster det gjordes i. Har fönstret flyttats hamnar klicket ändå på rätt ställe.
@@ -23,6 +24,9 @@
 | Ctrl+Skift+Alt+P | Spela upp / fortsätt efter paus |
 | Ctrl+Q | Stoppa inspelningen eller uppspelningen (gäller bara medan Twinhand spelar in, spelar upp eller är pausat) |
 | Ctrl+Skift+Alt+S | Stoppa uppspelningen eller inspelningen |
+| Ctrl+Skift+F5 | Spela ett visst antal gånger (i Twinhands fönster) |
+| Ctrl+F5 / Skift+F5 | Spela markerade steg / från markören till slutet |
+| Ctrl+Alt+F10 | Spela steget vid markören och gå till nästa |
 | Ctrl+S / Ctrl+Skift+S / Ctrl+O | Spara / Spara som / Öppna |
 
 Kortkommandona spelas inte in i makrot. Behöver makrot självt trycka Ctrl+Q lägger du till det med *+ Tangent*.

@@ -102,6 +102,21 @@ namespace Twinhand
 
         public const string Huvud = "# Twinhand 1";
 
+        // Sista steget som hör ihop med steget i: tryck och släpp av samma tangenter och knappar är en enhet
+        // (annars skulle Ctrl+C steg för steg bli ett löst Ctrl och ett löst C). Hör inget ihop är det steget självt.
+        public int SlutPaEnhet(int i)
+        {
+            var nere = new HashSet<string>();
+            for (int j = i; j < Steg.Count; j++)
+            {
+                var s = Steg[j];
+                string id = s.Typ == StegTyp.Tangent ? "t" + s.Vk : s.Typ == StegTyp.Musknapp ? "m" + s.Knapp : null;
+                if (id != null) { if (s.Upp) nere.Remove(id); else nere.Add(id); }
+                if (nere.Count == 0) return j;
+            }
+            return i;
+        }
+
         public int TotalTid { get { return Steg.Sum(s => s.Fordrojning); } }
 
         public void TaBortMusrorelser()

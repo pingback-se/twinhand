@@ -9,6 +9,6 @@ namespace Twinhand
         public static string S(string sv, string en) { return Svenska ? sv : en; }
         public const string Namn = "Twinhand";
         public const string Filandelse = ".twinhand";
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
     }
 }

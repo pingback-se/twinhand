@@ -28,7 +28,7 @@ namespace Twinhand
             var kopia = new Makrot { Upprepa = m.Upprepa, Hastighet = m.Hastighet <= 0 ? 1 : m.Hastighet, FoljFonster = m.FoljFonster };
             foreach (var s in m.Steg) kopia.Steg.Add(s.Kopia());
             stopp = paus = false; Upprepa = kopia.Upprepa; AntalSteg = kopia.Steg.Count;
-            trad = new Thread(() => Kor(kopia)) { IsBackground = true, Name = "Uppspelning" };
+            trad = new Thread(() => { VantaPaStart(); Kor(kopia); }) { IsBackground = true, Name = "Uppspelning" };
             trad.Start();
         }
 
@@ -38,6 +38,14 @@ namespace Twinhand
 
         static long Plats(int x, int y) { return ((long)x << 32) ^ (uint)y; }
         public bool ArEgenPlats(int x, int y) { return Interlocked.Read(ref egenPlats) == Plats(x, y); }
+
+        // Kortkommandot som startade ska hinna släppas och fokus hinna tillbaka till programmet man var i.
+        void VantaPaStart()
+        {
+            var senast = DateTime.UtcNow.AddSeconds(2);
+            Thread.Sleep(150);
+            while (!stopp && DateTime.UtcNow < senast && (Nere(0x10) || Nere(0x11) || Nere(0x12))) Thread.Sleep(15);
+        }
 
         // Kör direkt på den aktuella tråden (används av självtestet).
         public bool KorNu(Makrot m) { stopp = paus = false; return Kor(m); }

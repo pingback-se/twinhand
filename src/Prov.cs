@@ -34,6 +34,7 @@ namespace Twinhand
                 try { Uppspelning(f, tb, btn, () => klick, kolla); } catch (Exception e) { kolla(false, "uppspelning: " + e.Message); }
                 try { PausOchStopp(f, tb, kolla); } catch (Exception e) { kolla(false, "paus: " + e.Message); }
                 try { StoppaInspelning(f, tb, kolla); } catch (Exception e) { kolla(false, "stoppa inspelning: " + e.Message); }
+                try { Spelmenyn(f, tb, kolla); } catch (Exception e) { kolla(false, "spelmenyn: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
@@ -227,6 +228,41 @@ namespace Twinhand
             kolla(spelade && slut, "Ctrl+Q stoppar inspelningen");
             kolla(vk == "A2d,43d,43u,A2u,58d,58u", "Ctrl+C är helt i inspelningen och Ctrl+Q är inte med (" + vk + ")");
             kolla(lackt == 0, "Ctrl+Q når inte programmet i förgrunden (" + lackt + ")");
+            Thread.Sleep(300);
+        }
+
+        // Valen i menyn bredvid Spela upp, i det riktiga huvudfönstret. Stegen skriver a–e i textrutan.
+        static void Spelmenyn(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            Huvudfonster h = null;
+            f.Invoke((Action)(() => { h = new Huvudfonster(); h.Show(); h.ProvaVisaRuta(true); for (int i = 0; i < 5; i++) h.StegNu.Add(new Steg { Typ = StegTyp.Text, Text = ((char)('a' + i)).ToString(), Fordrojning = 20 }); }));
+            Func<string> text = () => (string)tb.Invoke((Func<string>)(() => tb.Text));
+            Func<int, int, int, string> kor = (val, markor, antal) =>
+            {
+                f.Invoke((Action)(() => { tb.Clear(); f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); h.ProvaSpelMeny(val, markor, antal); }));
+                f.Invoke((Action)(() => { Win32.SetForegroundWindow(f.Handle); tb.Focus(); }));
+                VantaTills(() => !h.SpelarUpp, 4000); Thread.Sleep(200);
+                return text();
+            };
+            var mark = kor(1, 1, 2); var fran = kor(2, 2, 0); var till = kor(3, 2, 0);
+            kolla(mark == "bc" && fran == "cde" && till == "abc", "spela markerade, från markören och till markören (" + mark + ", " + fran + ", " + till + ")");
+
+            var steg = kor(4, 1, 0); int efter = (int)f.Invoke((Func<int>)(() => h.MarkorNu));
+            var sista = kor(4, 4, 0); int efterSista = (int)f.Invoke((Func<int>)(() => h.MarkorNu));
+            kolla(steg == "b" && efter == 2 && sista == "e" && efterSista == 0, "spela steget vid markören och gå till nästa (" + steg + " → " + efter + ", " + sista + " → " + efterSista + ")");
+
+            var m = new Makrot();
+            foreach (var t in new[] { new[] { 0xA2, 0 }, new[] { 0x43, 0 }, new[] { 0x43, 1 }, new[] { 0xA2, 1 }, new[] { 0x58, 0 } }) m.Steg.Add(new Steg { Typ = StegTyp.Tangent, Vk = t[0], Upp = t[1] == 1 });
+            kolla(m.SlutPaEnhet(0) == 3 && m.SlutPaEnhet(1) == 2 && m.SlutPaEnhet(4) == 4, "steg för steg håller ihop Ctrl+C");
+
+            var allt = kor(5, 0, 0); bool spelarIn = VantaTills(() => h.SpelarIn, 1000);
+            f.Invoke((Action)(() => { f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); })); Thread.Sleep(200);
+            Skicka(0x51, false); Skicka(0x51, true); Thread.Sleep(50);
+            Skicka(0xA2, false); Skicka(0x51, false); Skicka(0x51, true); Skicka(0xA2, true);
+            VantaTills(() => !h.SpelarIn, 1500); Thread.Sleep(200);
+            string slut = null;
+            f.Invoke((Action)(() => { slut = string.Join(",", h.StegNu.Where(s => s.Typ != StegTyp.Flytta).Select(s => s.Typ == StegTyp.Text ? s.Text : s.Vk.ToString("X") + (s.Upp ? "u" : "d"))); h.StangUtanFraga(); f.Activate(); tb.Focus(); }));
+            kolla(allt == "abcde" && spelarIn && slut == "a,b,c,d,e,51d,51u", "spela allt och fortsätt spela in sist (" + allt + ", " + slut + ")");
             Thread.Sleep(300);
         }
 
