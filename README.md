@@ -69,6 +69,10 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images and colours on the screen, run other macros, repeat parts of a macro, wait for and control windows, open programs and files, use the clipboard, add random pauses. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
+## Vilka gör Twinhand?
+
+[pingback](https://pingback.se) bygger system, appar och hemsidor åt företag. Gör du samma sak om och om igen på jobbet kan det gå att bygga bort helt – [hör av dig](https://pingback.se).
+
 ## Licens
 
 MIT © 2026 pingback

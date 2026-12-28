@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.7.1 – 2026-12-28
+
+- Raden längst ner i fönstret berättar vad pingback gör och länkar till pingback.se.
+
 ## 1.7.0 – 2026-12-28
 
 - Vänta på färg och Om färg (under "+ Bild/färg"): makrot känner av färgen på en punkt på skärmen. Punkten väljs med ett förstoringsglas och följer fönstret om det flyttas. Tillåten färgskillnad, väntetid, INTE och ANNARS fungerar som för bilder.

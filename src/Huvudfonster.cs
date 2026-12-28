@@ -249,9 +249,9 @@ namespace Twinhand
             tangentrad = new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Mjuk,
                 Text = Snabbtangenter.BasText + " + R " + Sprak.S("spela in", "record") + "   ·   P " + Sprak.S("spela upp", "play") + Sprak.S(" / fortsätt", " / resume") + "   ·   Ctrl+Q " + Sprak.S("stoppa", "stop") + "   ·   " + Sprak.S("rör musen: paus", "move the mouse: pause") };
             var lank = new LinkLabel { Dock = DockStyle.Top, Height = 20, LinkColor = Bärnsten, ActiveLinkColor = Rod, ForeColor = Mjuk,
-                Text = Sprak.Namn + " " + Sprak.Version + Sprak.S(" · gratis och öppen källkod · byggt av pingback", " · free and open source · made by pingback") };
-            lank.LinkArea = new LinkArea(lank.Text.Length - 8, 8);
-            lank.LinkClicked += delegate { try { System.Diagnostics.Process.Start("https://pingback.se/tools/"); } catch { } };
+                Text = Sprak.Namn + " " + Sprak.Version + Sprak.S(" · gratis och öppen källkod   ·   Vi bygger också system och hemsidor åt företag: pingback.se", " · free and open source   ·   We also build systems and websites for businesses: pingback.se") };
+            lank.LinkArea = new LinkArea(lank.Text.Length - 11, 11);
+            lank.LinkClicked += delegate { try { System.Diagnostics.Process.Start("https://pingback.se/"); } catch { } };
             fot.Controls.Add(lank); fot.Controls.Add(tangentrad); fot.Controls.Add(status);
 
             Controls.Add(listram); Controls.Add(redigera); Controls.Add(fot); Controls.Add(val); Controls.Add(verktyg); Controls.Add(huvud);
