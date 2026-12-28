@@ -218,6 +218,7 @@ namespace Twinhand
             mval(Sprak.S("Upprepa markerade steg…", "Repeat selected steps…"), LaggTillUpprepa);
             mval(Sprak.S("Fönster: vänta på, lägg fram, flytta, stäng…", "Window: wait for, bring to front, move, close…"), LaggTillFonster);
             mval(Sprak.S("Öppna program, fil eller webbsida…", "Open a program, file or web page…"), LaggTillOppna);
+            mval(Sprak.S("Urklipp: klistra in, skriv, töm, vänta…", "Clipboard: paste, type, clear, wait…"), LaggTillUrklipp);
             mer.Click += delegate { merMeny.Show(mer, new Point(0, -2), ToolStripDropDownDirection.AboveRight); };
             taBort.Click += delegate { TaBort(); };
             upp.Click += delegate { Flytta(-1); };
@@ -434,7 +435,7 @@ namespace Twinhand
                 return;
             }
             var var1 = uppspelare.Upprepa == 1 ? "" : Sprak.S("  ·  varv ", "  ·  run ") + varvNu + (uppspelare.Upprepa > 1 ? Sprak.S(" av ", " of ") + uppspelare.Upprepa : "");
-            var steg = Sprak.S("Steg ", "Step ") + (stegNu + 1) + Sprak.S(" av ", " of ") + uppspelare.AntalSteg + var1 + (uppspelare.Letar ? Sprak.S("  ·  letar efter bild", "  ·  looking for image") : uppspelare.VantarFonster ? Sprak.S("  ·  väntar på fönster", "  ·  waiting for window") : "");
+            var steg = Sprak.S("Steg ", "Step ") + (stegNu + 1) + Sprak.S(" av ", " of ") + uppspelare.AntalSteg + var1 + (uppspelare.Letar ? Sprak.S("  ·  letar efter bild", "  ·  looking for image") : uppspelare.VantarFonster ? Sprak.S("  ·  väntar på fönster", "  ·  waiting for window") : uppspelare.VantarUrklipp ? Sprak.S("  ·  väntar på urklipp", "  ·  waiting for clipboard") : "");
             if (uppspelare.Pausad) ruta.Visa("❚❚ " + Sprak.S("Pausad", "Paused"), steg, Sprak.S("Ctrl+Skift+Alt+P fortsätter  ·  Ctrl+Q stoppar", "Ctrl+Shift+Alt+P resumes  ·  Ctrl+Q stops"), Ink);
             else ruta.Visa("▶ " + Sprak.S("Spelar upp", "Playing"), steg, Sprak.S("Rör musen för paus  ·  Ctrl+Q stoppar", "Move the mouse to pause  ·  Ctrl+Q stops"), Bärnsten);
         }
@@ -498,7 +499,7 @@ namespace Twinhand
             if (makro.Steg.Count == 0 || inspelare.Spelar || uppspelare.Spelar) return;
             int i = Markor(), slut = makro.SlutPaEnhet(i); makro.Steg[i].Rad = i + 1;
             var steg = makro.Steg.Skip(i).Take(slut - i + 1).Select(s => s.Kopia()).ToList();
-            steg[0].Fordrojning = 0; // man har redan väntat själv
+            steg[0].Fordrojning = steg[0].SlumpMax = 0; // man har redan väntat själv
             SpelaDel(steg, 1, delegate
             {
                 int nasta = slut > i ? slut + 1 : makro.Nasta(i, uppspelare.SenasteVillkor); // efter OM: rätt gren
@@ -636,6 +637,12 @@ namespace Twinhand
             andrad = true; VisaMakro(); SattMarkor(vid);
         }
 
+        void LaggTillUrklipp()
+        {
+            var s = new Steg { Typ = StegTyp.Urklipp, Klipp = UrklippVal.Klistra, Fordrojning = 100, VantaMax = 5000 };
+            using (var d = new UrklippDialog(s)) if (d.ShowDialog(this) == DialogResult.OK) Infoga(s);
+        }
+
         void LaggTillUpprepa()
         {
             double n = Dialoger.Tal(this, Sprak.S("Upprepa markerade steg", "Repeat selected steps"), Sprak.S("Hur många gånger ska stegen köras, varje gång makrot kommer dit?", "How many times should the steps run, each time the macro gets there?"), 2, 0, 1);
@@ -677,8 +684,8 @@ namespace Twinhand
 
         void LaggTillPaus()
         {
-            double sek = Dialoger.Tal(this, Sprak.S("Lägg till paus", "Add pause"), Sprak.S("Hur många sekunder ska makrot vänta?", "How many seconds should the macro wait?"), 1);
-            if (sek > 0) Infoga(new Steg { Typ = StegTyp.Paus, Fordrojning = (int)Math.Round(sek * 1000) });
+            var s = new Steg { Typ = StegTyp.Paus, Fordrojning = 1000 };
+            using (var d = new PausDialog(s)) if (d.ShowDialog(this) == DialogResult.OK && Math.Max(s.Fordrojning, s.SlumpMax) > 0) Infoga(s);
         }
 
         void LaggTillTangent()
@@ -713,11 +720,6 @@ namespace Twinhand
                 var t = Dialoger.Text(this, Sprak.S("Ändra text", "Edit text"), Sprak.S("Texten som skrivs in:", "The text to type:"), s.Text);
                 if (t != null) { s.Text = t.Replace("\r", ""); andrad = true; lista.InvalidateRow(i); }
             }
-            else if (s.Typ == StegTyp.Paus)
-            {
-                double sek = Dialoger.Tal(this, Sprak.S("Ändra paus", "Edit pause"), Sprak.S("Sekunder:", "Seconds:"), s.Fordrojning / 1000.0);
-                if (sek >= 0) { s.Fordrojning = (int)Math.Round(sek * 1000); andrad = true; lista.InvalidateRow(i); UppdateraStatus(); }
-            }
             else if (s.ArBild)
             {
                 var k = s.Kopia();
@@ -729,10 +731,10 @@ namespace Twinhand
                 double n = Dialoger.Tal(this, Sprak.S("Ändra antal", "Edit count"), Sprak.S("Hur många gånger ska stegen köras?", "How many times should the steps run?"), s.Antal, 0, 1);
                 if (n >= 1) { s.Antal = (int)n; andrad = true; lista.InvalidateRow(i); UppdateraStatus(); }
             }
-            else if (s.Typ == StegTyp.Fonster || s.Typ == StegTyp.Oppna)
+            else if (s.Typ == StegTyp.Fonster || s.Typ == StegTyp.Oppna || s.Typ == StegTyp.Urklipp || s.Typ == StegTyp.Paus)
             {
-                using (var d = s.Typ == StegTyp.Fonster ? (Form)new FonsterDialog(s) : new OppnaDialog(s))
-                    if (d.ShowDialog(this) == DialogResult.OK) { andrad = true; lista.InvalidateRow(i); }
+                using (var d = s.Typ == StegTyp.Fonster ? (Form)new FonsterDialog(s) : s.Typ == StegTyp.Oppna ? new OppnaDialog(s) : s.Typ == StegTyp.Urklipp ? (Form)new UrklippDialog(s) : new PausDialog(s))
+                    if (d.ShowDialog(this) == DialogResult.OK) { andrad = true; lista.InvalidateRow(i); UppdateraStatus(); }
             }
             else if (s.ArMus)
             {

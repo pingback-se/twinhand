@@ -105,6 +105,63 @@ namespace Twinhand
         }
     }
 
+    // Vanlig paus eller en som slumpas mellan två tider.
+    public class PausDialog : StegDialog
+    {
+        public PausDialog(Steg s) : base(Sprak.S("Paus", "Pause"), 176)
+        {
+            Text2(Sprak.S("Vänta", "Wait"), 18, 21, 170); var fran = Tal(192, 18, 86400, 2, (decimal)(s.Fordrojning / 1000.0)); Text2(Sprak.S("sekunder", "seconds"), 278, 21, 200);
+            var slumpa = Kryss(Sprak.S("Slumpa, upp till", "Random, up to"), 18, 55, s.Slumpad);
+            var till = Tal(192, 54, 86400, 2, (decimal)(Math.Max(s.Fordrojning, s.SlumpMax) / 1000.0)); Text2(Sprak.S("sekunder", "seconds"), 278, 57, 200);
+            Text2(Sprak.S("Med slumpad paus blir väntan olika lång varje gång.", "A random pause has a different length each time."), 18, 90, 484);
+            OkAvbryt(124);
+            fran.Increment = till.Increment = 0.5m; till.Enabled = slumpa.Checked;
+            slumpa.CheckedChanged += delegate { till.Enabled = slumpa.Checked; if (slumpa.Checked && till.Value <= fran.Value) till.Value = Math.Min(till.Maximum, fran.Value * 2 + (fran.Value == 0 ? 1 : 0)); };
+            Shown += delegate { fran.Select(0, fran.Text.Length); fran.Focus(); };
+            FormClosing += (o, e) =>
+            {
+                if (DialogResult != DialogResult.OK) return;
+                int a = (int)Math.Round(fran.Value * 1000), b = slumpa.Checked ? (int)Math.Round(till.Value * 1000) : 0;
+                s.Fordrojning = slumpa.Checked ? Math.Min(a, b) : a; s.SlumpMax = slumpa.Checked ? Math.Max(a, b) : 0; // går att skriva tiderna i vilken ordning som helst
+            };
+        }
+    }
+
+    // Lägg in, klistra in, skriv, töm eller vänta på text i urklipp.
+    public class UrklippDialog : StegDialog
+    {
+        public UrklippDialog(Steg s) : base(Sprak.S("Urklipp", "Clipboard"), 330)
+        {
+            Text2(Sprak.S("Gör så här", "Do this"), 18, 21, 120);
+            var gor = Val(142, 18, (int)s.Klipp, Sprak.S("Lägg en text i urklipp", "Copy a text to the clipboard"), Sprak.S("Klistra in en text (Ctrl+V)", "Paste a text (Ctrl+V)"), Sprak.S("Skriv det som ligger i urklipp", "Type what is on the clipboard"), Sprak.S("Töm urklipp", "Clear the clipboard"), Sprak.S("Vänta tills det finns text", "Wait until there is text"));
+            gor.Width = 360;
+            var hjalp = Text2("", 142, 50, 360, 54);
+            var etikett = Text2(Sprak.S("Text", "Text"), 18, 113, 120);
+            var text = Falt(142, 110, 360, s.Text.Replace("\n", "\r\n")); text.Multiline = true; text.AcceptsReturn = true; text.ScrollBars = ScrollBars.Vertical; text.Height = 150;
+            var ev = Text2(Sprak.S("Vänta högst", "Wait at most"), 18, 113, 120); var vanta = Tal(142, 110, 86400, 1, (decimal)(s.VantaMax / 1000.0)); var es = Text2(Sprak.S("sekunder", "seconds"), 228, 113, 200);
+            var em = Text2(Sprak.S("Om det inte går", "If it does not work"), 18, 147, 120); var miss = Val(142, 144, s.StoppaOmMiss ? 0 : 1, Sprak.S("Stoppa makrot", "Stop the macro"), Sprak.S("Fortsätt ändå", "Go on anyway"));
+            OkAvbryt(280);
+            Action visa = () =>
+            {
+                var v = (UrklippVal)gor.SelectedIndex; bool t = v == UrklippVal.Satt || v == UrklippVal.Klistra, w = v == UrklippVal.Vanta;
+                etikett.Visible = text.Visible = t; ev.Visible = vanta.Visible = es.Visible = em.Visible = miss.Visible = w;
+                hjalp.Text = new[] {
+                    Sprak.S("Byter ut det som ligger i urklipp. Sedan kan makrot klistra in det var som helst.", "Replaces what is on the clipboard. The macro can then paste it anywhere."),
+                    Sprak.S("Går fortare än att skriva långa texter tecken för tecken. Byter ut det som låg i urklipp.", "Faster than typing long texts one character at a time. Replaces what was on the clipboard."),
+                    Sprak.S("Skriver texten med tangenttryck. Bra där det inte går att klistra in.", "Types the text with key presses. Useful where pasting is not possible."),
+                    Sprak.S("Gör det här före Ctrl+C, så vet makrot säkert när något nytt har kopierats.", "Do this before Ctrl+C, so the macro knows for sure when something new has been copied."),
+                    Sprak.S("Säkrast så här: Töm urklipp, sedan Ctrl+C, sedan det här steget.", "Safest order: Clear the clipboard, then Ctrl+C, then this step.") }[gor.SelectedIndex];
+                ok.Enabled = !t || text.TextLength > 0;
+            };
+            gor.SelectedIndexChanged += delegate { visa(); }; text.TextChanged += delegate { visa(); }; visa();
+            FormClosing += (o, e) =>
+            {
+                if (DialogResult != DialogResult.OK) return;
+                s.Klipp = (UrklippVal)gor.SelectedIndex; s.Text = text.Visible ? text.Text.Replace("\r", "") : ""; s.VantaMax = (int)(vanta.Value * 1000); s.StoppaOmMiss = miss.SelectedIndex == 0;
+            };
+        }
+    }
+
     // Öppna program, fil, mapp eller webbsida.
     public class OppnaDialog : StegDialog
     {

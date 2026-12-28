@@ -8,7 +8,8 @@ namespace Twinhand
     public class Uppspelare
     {
         Thread trad;
-        volatile bool stopp, paus, letar, vantarFonster;
+        volatile bool stopp, paus, letar, vantarFonster, vantarUrklipp;
+        readonly Random slump = new Random();
         Skarm skarm;
         long egenPlats = long.MinValue; // senaste platsen makrot flyttade musen till
         readonly HashSet<int> nereTangenter = new HashSet<int>();
@@ -22,6 +23,7 @@ namespace Twinhand
         public bool Pausad { get { return paus && !stopp && Spelar; } }
         public bool Letar { get { return letar; } }              // väntar på en bild
         public bool VantarFonster { get { return vantarFonster; } }
+        public bool VantarUrklipp { get { return vantarUrklipp; } }
         public bool SenasteVillkor { get; private set; }         // hur det senaste OM-steget föll ut
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
@@ -68,7 +70,7 @@ namespace Twinhand
                     for (int i = 0; i < m.Steg.Count && !stopp; )
                     {
                         var a = Framsteg; if (a != null) a(i, varv);
-                        Vanta(m.Steg[i].Fordrojning / m.Hastighet);
+                        Vanta(m.Steg[i].Vantetid(slump) / m.Hastighet);
                         if (stopp) break;
                         bool sant = true;
                         if (m.Steg[i].ArBild) SenasteVillkor = sant = LetaBild(m.Steg[i]);
@@ -86,7 +88,7 @@ namespace Twinhand
                 }
             }
             catch (Exception e) { fel = e.Message; }
-            finally { letar = vantarFonster = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
+            finally { letar = vantarFonster = vantarUrklipp = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
             var k = Klar; if (k != null) k(stopp, fel);
             return fel == null;
         }
@@ -157,6 +159,43 @@ namespace Twinhand
             if (fel != null && s.StoppaOmMiss && !stopp) throw new InvalidOperationException(string.Format(fel, s.Rad, s.FonsterNamn()));
         }
 
+        void SkrivTecken(string text)
+        {
+            foreach (var c in text)
+            {
+                while (paus && !stopp) VantaUtPaus();
+                if (stopp) break;
+                if (c == '\n') { Win32.Tangent(0x0D, 0x1C, false, false); Win32.Tangent(0x0D, 0x1C, false, true); }
+                else if (c == '\t') { Win32.Tangent(0x09, 0x0F, false, false); Win32.Tangent(0x09, 0x0F, false, true); }
+                else { Win32.Tecken(c, false); Win32.Tecken(c, true); }
+                Thread.Sleep(4);
+            }
+        }
+
+        void GorUrklipp(Steg s)
+        {
+            switch (s.Klipp)
+            {
+                case UrklippVal.Satt: Urklipp.Satt(s.Text); break;
+                case UrklippVal.Tom: Urklipp.Tom(); break;
+                case UrklippVal.Skriv: SkrivTecken(Urklipp.Hamta().Replace("\r", "")); break;
+                case UrklippVal.Klistra:
+                    Urklipp.Satt(s.Text);
+                    Vanta(30); if (stopp) break;
+                    foreach (var t in new[] { new[] { 0xA2, 0 }, new[] { 0x56, 0 }, new[] { 0x56, 1 }, new[] { 0xA2, 1 } })
+                        Utfor(new Steg { Typ = StegTyp.Tangent, Vk = t[0], Scan = (int)Win32.MapVirtualKey((uint)t[0], 0), Upp = t[1] == 1 }, false);
+                    Vanta(150); // programmet hämtar texten först när det hinner, så nästa steg får inte byta ut den direkt
+                    break;
+                case UrklippVal.Vanta:
+                    var slut = DateTime.UtcNow.AddMilliseconds(s.VantaMax); bool finns = false;
+                    vantarUrklipp = true;
+                    while (!stopp && !(finns = Urklipp.HarText) && DateTime.UtcNow < slut) slut += Vanta(50);
+                    vantarUrklipp = false;
+                    if (!finns && !stopp && s.StoppaOmMiss) throw new InvalidOperationException(string.Format(Sprak.S("Rad {0}: det kom ingen text i urklipp, så makrot stoppades.", "Row {0}: no text appeared on the clipboard, so the macro was stopped."), s.Rad));
+                    break;
+            }
+        }
+
         // Öppnar ett program, en fil, en mapp eller en webbsida, precis som när man dubbelklickar på den.
         public static void Oppna(string vad, string argument)
         {
@@ -210,21 +249,12 @@ namespace Twinhand
                     if (s.Upp) nereTangenter.Remove(s.Vk); else nereTangenter.Add(s.Vk);
                     break;
                 case StegTyp.Fonster: GorFonster(s); break;
+                case StegTyp.Urklipp: GorUrklipp(s); break;
                 case StegTyp.Oppna:
                     try { Oppna(s.Text, s.Argument); }
                     catch (Exception e) { throw new InvalidOperationException(string.Format(Sprak.S("Rad {0}: det gick inte att öppna {1}. ", "Row {0}: could not open {1}. "), s.Rad, s.Text) + e.Message); }
                     break;
-                case StegTyp.Text:
-                    foreach (var c in s.Text)
-                    {
-                        while (paus && !stopp) VantaUtPaus();
-                        if (stopp) break;
-                        if (c == '\n') { Win32.Tangent(0x0D, 0x1C, false, false); Win32.Tangent(0x0D, 0x1C, false, true); }
-                        else if (c == '\t') { Win32.Tangent(0x09, 0x0F, false, false); Win32.Tangent(0x09, 0x0F, false, true); }
-                        else { Win32.Tecken(c, false); Win32.Tecken(c, true); }
-                        Thread.Sleep(4);
-                    }
-                    break;
+                case StegTyp.Text: SkrivTecken(s.Text); break;
                 case StegTyp.Flytta:
                 case StegTyp.Musknapp:
                 case StegTyp.Hjul:

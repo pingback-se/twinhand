@@ -8,7 +8,8 @@ using System.Windows.Forms;
 
 namespace Twinhand
 {
-    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm, Upprepa, SlutUpprepa, Fonster, Oppna }
+    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm, Upprepa, SlutUpprepa, Fonster, Oppna, Urklipp }
+    public enum UrklippVal { Satt, Klistra, Skriv, Tom, Vanta }
     public enum FonsterVal { Vanta, VantaBorta, Fram, Flytta, Minimera, Maximera, Stang }
     public enum BildMus { Inget, Flytta, Klicka, Dubbelklicka, Hogerklicka }
     public enum Knapp { Vanster, Hoger, Mitten, X1, X2 }
@@ -32,6 +33,10 @@ namespace Twinhand
         public BildMall Bild; public int Tolerans = 10, VantaMax; public bool Inte, StoppaOmMiss = true; public BildMus BildMus; public System.Drawing.Rectangle Omrade; // tomt = hela skärmen
         // upprepa en del, fönster (FTitel och FProcess säger vilket, X och Y vart det flyttas) och öppna (Text = vad)
         public int Antal = 2; public FonsterVal Gor; public int Bredd, Hojd; public string Argument = "";
+        // urklipp (Text = det som läggs in) och slumpad paus (SlumpMax = längsta tiden i ms, Fordrojning = kortaste)
+        public UrklippVal Klipp; public int SlumpMax;
+        public bool Slumpad { get { return SlumpMax > Fordrojning; } }
+        public double Vantetid(Random slump) { return Slumpad ? Fordrojning + slump.NextDouble() * (SlumpMax - Fordrojning) : Fordrojning; }
         public int Rad; // radnummer i listan, för felmeddelanden
 
         public bool ArBild { get { return Typ == StegTyp.HittaBild || Typ == StegTyp.OmBild; } }
@@ -58,7 +63,8 @@ namespace Twinhand
                 case StegTyp.SlutUpprepa: return Sprak.S("SLUT UPPREPA", "END REPEAT");
                 case StegTyp.Fonster: return FonsterText();
                 case StegTyp.Oppna: return Sprak.S("Öppna  ", "Open  ") + Kort(Text, 70) + (Argument.Length > 0 ? "  " + Kort(Argument, 50) : "");
-                default: return Sprak.S("Paus", "Pause");
+                case StegTyp.Urklipp: return UrklippText();
+                default: return Slumpad ? string.Format(Sprak.S("Paus  ·  slumpas mellan {0:0.##} och {1:0.##} s", "Pause  ·  random between {0:0.##} and {1:0.##} s"), Fordrojning / 1000.0, SlumpMax / 1000.0) : Sprak.S("Paus", "Pause");
             }
         }
 
@@ -66,6 +72,19 @@ namespace Twinhand
 
         // Vilket fönster steget gäller, i ord.
         public string FonsterNamn() { return FTitel.Length > 0 ? "\"" + Kort(FTitel, 45) + "\"" + (FProcess.Length > 0 ? " (" + FProcess + ")" : "") : FProcess; }
+
+        string UrklippText()
+        {
+            var t = "  \"" + Kort(Text, 60).Replace("\n", "⏎") + "\"";
+            switch (Klipp)
+            {
+                case UrklippVal.Satt: return Sprak.S("Lägg i urklipp", "Copy to clipboard") + t;
+                case UrklippVal.Klistra: return Sprak.S("Klistra in text", "Paste text") + t;
+                case UrklippVal.Skriv: return Sprak.S("Skriv det som ligger i urklipp", "Type what is on the clipboard");
+                case UrklippVal.Tom: return Sprak.S("Töm urklipp", "Clear the clipboard");
+                default: return Sprak.S("Vänta tills det finns text i urklipp", "Wait until there is text on the clipboard") + (VantaMax > 0 ? Sprak.S("  ·  väntar högst ", "  ·  waits up to ") + (VantaMax / 1000.0).ToString("0.#") + " s" : "");
+            }
+        }
 
         string FonsterText()
         {
@@ -230,7 +249,7 @@ namespace Twinhand
                 double tid = 0, ganger = 1; var fore = new Stack<double>();
                 foreach (var s in Steg)
                 {
-                    tid += s.Fordrojning * ganger;
+                    tid += (s.Slumpad ? (s.Fordrojning + s.SlumpMax) / 2.0 : s.Fordrojning) * ganger; // slumpad paus: i snitt
                     if (s.Typ == StegTyp.Upprepa) { fore.Push(ganger); ganger *= s.Antal; }
                     else if (s.Typ == StegTyp.SlutUpprepa && fore.Count > 0) ganger = fore.Pop();
                 }
@@ -245,7 +264,7 @@ namespace Twinhand
             foreach (var s in Steg)
             {
                 if (s.Typ == StegTyp.Flytta) { sparad += s.Fordrojning; continue; }
-                var k = s; k.Fordrojning += sparad; sparad = 0; ny.Add(k);
+                var k = s; if (k.Slumpad) k.SlumpMax += sparad; k.Fordrojning += sparad; sparad = 0; ny.Add(k);
             }
             Steg = ny;
         }
@@ -292,7 +311,8 @@ namespace Twinhand
                         b.Append("fonster\tgor=").Append(s.Gor).Append("\ttitel=").Append(Fly(s.FTitel)).Append("\tprogram=").Append(Fly(s.FProcess)).Append("\tvanta=").Append(s.VantaMax).Append("\tstoppa=").Append(s.StoppaOmMiss ? 1 : 0);
                         if (s.Gor == FonsterVal.Flytta) b.Append("\tplats=").Append(s.X).Append(',').Append(s.Y).Append(',').Append(s.Bredd).Append(',').Append(s.Hojd);
                         break;
-                    default: b.Append("paus"); break;
+                    case StegTyp.Urklipp: b.Append("urklipp\tgor=").Append(s.Klipp).Append("\tvanta=").Append(s.VantaMax).Append("\tstoppa=").Append(s.StoppaOmMiss ? 1 : 0).Append("\ttext=").Append(Fly(s.Text)); break;
+                    default: b.Append("paus"); if (s.Slumpad) b.Append('\t').Append(s.SlumpMax); break;
                 }
                 if (s.ArMus && s.HarFonster)
                     b.Append("\tfonster\t").Append(Fly(s.FProcess)).Append('\t').Append(Fly(s.FKlass)).Append('\t').Append(Fly(s.FTitel)).Append('\t').Append(s.RelX).Append('\t').Append(s.RelY);
@@ -333,7 +353,21 @@ namespace Twinhand
                         case "flytta": s.Typ = StegTyp.Flytta; s.X = int.Parse(f[2]); s.Y = int.Parse(f[3]); i = 4; break;
                         case "hjul": s.Typ = StegTyp.Hjul; s.Hjul = int.Parse(f[2]); s.Horisontell = f[3] == "1"; s.X = int.Parse(f[4]); s.Y = int.Parse(f[5]); i = 6; break;
                         case "text": s.Typ = StegTyp.Text; s.Text = f.Length > 2 ? Avfly(f[2]) : ""; i = 3; break;
-                        case "paus": s.Typ = StegTyp.Paus; break;
+                        case "paus": s.Typ = StegTyp.Paus; if (f.Length > 2) { s.SlumpMax = int.Parse(f[2], ci); i = 3; } break;
+                        case "urklipp":
+                            s.Typ = StegTyp.Urklipp;
+                            foreach (var kv in f.Skip(2))
+                            {
+                                var d = kv.Split(new[] { '=' }, 2); if (d.Length < 2) continue;
+                                switch (d[0])
+                                {
+                                    case "gor": s.Klipp = (UrklippVal)Enum.Parse(typeof(UrklippVal), d[1]); break;
+                                    case "vanta": s.VantaMax = int.Parse(d[1], ci); break;
+                                    case "stoppa": s.StoppaOmMiss = d[1] == "1"; break;
+                                    case "text": s.Text = Avfly(d[1]); break;
+                                }
+                            }
+                            i = f.Length; break;
                         case "annars": s.Typ = StegTyp.Annars; break;
                         case "slutom": s.Typ = StegTyp.SlutOm; break;
                         case "upprepa": s.Typ = StegTyp.Upprepa; s.Antal = Math.Max(1, int.Parse(f[2], ci)); i = 3; break;

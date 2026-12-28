@@ -38,6 +38,7 @@ namespace Twinhand
                 try { Bilder(f, tb, kolla); } catch (Exception e) { kolla(false, "bilder: " + e.Message); }
                 try { Slingor(f, tb, kolla); } catch (Exception e) { kolla(false, "slingor: " + e.Message); }
                 try { FonsterOchProgram(f, tb, kolla); } catch (Exception e) { kolla(false, "fönster: " + e.Message); }
+                try { UrklippOchSlump(f, tb, kolla); } catch (Exception e) { kolla(false, "urklipp: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
@@ -403,6 +404,37 @@ namespace Twinhand
             var skrivet = m.TillText(); var last = Makrot.FranText(skrivet);
             kolla(last.TillText() == skrivet && last.Steg[0].FTitel == "a=b\tc" && last.Steg[0].Gor == FonsterVal.Flytta && last.Steg[0].Hojd == 280 && last.Steg[1].Antal == 7 && last.Steg[2].Text == "C:\\ny mapp\\t.txt" && last.Steg[2].Argument == "/a \"b c\"", "de nya stegen sparas och läses");
             f.Invoke((Action)(() => { f.Activate(); tb.Focus(); })); Thread.Sleep(200);
+        }
+
+        // Urklippet är användarens: det som låg där läggs tillbaka efteråt.
+        static void UrklippOchSlump(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            DataObject spar = null;
+            f.Invoke((Action)(() => { var d = Clipboard.GetDataObject(); if (d == null) return; foreach (var n in d.GetFormats(false)) { try { var v = d.GetData(n, false); if (v != null) { if (spar == null) spar = new DataObject(); spar.SetData(n, false, v); } } catch { } } }));
+            try
+            {
+                Func<UrklippVal, string, Steg> k = (v, t) => new Steg { Typ = StegTyp.Urklipp, Klipp = v, Text = t, VantaMax = 400 };
+                Func<int, int, Steg> tangent = (vk, upp) => new Steg { Typ = StegTyp.Tangent, Vk = vk, Scan = (int)Win32.MapVirtualKey((uint)vk, 0), Upp = upp == 1, Utokad = vk == 0x23 || vk == 0x24, Fordrojning = 20 };
+                string fel;
+                var klistrat = KorSteg(f, tb, out fel, k(UrklippVal.Klistra, "Åäö €"), k(UrklippVal.Klistra, "-två")); var lag = Urklipp.Hamta();
+                kolla(klistrat == "Åäö €-två" && lag == "-två" && fel == null, "klistrar in två texter i följd utan att blanda ihop dem (" + klistrat + ")");
+                var skrivet = KorSteg(f, tb, out fel, k(UrklippVal.Satt, "ett\ttvå"), k(UrklippVal.Tom, "")); bool tomt = skrivet == "" && !Urklipp.HarText;
+                Urklipp.Satt("a\nb"); bool rad = Urklipp.Hamta() == "a\r\nb";
+                skrivet = KorSteg(f, tb, out fel, k(UrklippVal.Satt, "skrivs åäö"), k(UrklippVal.Skriv, ""));
+                kolla(tomt && rad && skrivet == "skrivs åäö" && fel == null, "lägger i urklipp, tömmer och skriver ut urklippet (" + tomt + ", " + rad + ", " + skrivet + ")");
+                KorSteg(f, tb, out fel, k(UrklippVal.Tom, ""), k(UrklippVal.Vanta, ""), Skriv("x")); bool stopp = fel != null && (string)tb.Invoke((Func<string>)(() => tb.Text)) == "";
+                var ut = KorSteg(f, tb, out fel, Skriv("kopia"), k(UrklippVal.Tom, ""), tangent(0x24, 0), tangent(0x24, 1), tangent(0xA0, 0), tangent(0x23, 0), tangent(0x23, 1), tangent(0xA0, 1), tangent(0xA2, 0), tangent(0x43, 0), tangent(0x43, 1), tangent(0xA2, 1), k(UrklippVal.Vanta, ""), tangent(0x23, 0), tangent(0x23, 1), k(UrklippVal.Skriv, ""));
+                kolla(stopp && ut == "kopiakopia" && fel == null, "väntar på det som kopieras, och stoppar om inget kommer (" + stopp + ", " + ut + ", " + (fel ?? "inget fel") + ")");
+
+                var s = new Steg { Typ = StegTyp.Paus, Fordrojning = 200, SlumpMax = 600 }; var slump = new Random(1);
+                var tider = Enumerable.Range(0, 500).Select(i => s.Vantetid(slump)).ToArray(); var fast = new Steg { Typ = StegTyp.Paus, Fordrojning = 700, SlumpMax = 600 };
+                kolla(tider.Min() >= 200 && tider.Min() < 230 && tider.Max() <= 600 && tider.Max() > 570 && fast.Vantetid(slump) == 700, "slumpad paus håller sig mellan kortaste och längsta tiden (" + (int)tider.Min() + "–" + (int)tider.Max() + " ms)");
+                var ur = new List<long>(); for (int i = 0; i < 5; i++) { var m = new Makrot(); m.Steg.Add(s); var u = new Uppspelare(); var sw = Stopwatch.StartNew(); u.KorNu(m); ur.Add(sw.ElapsedMilliseconds); }
+                kolla(ur.Min() >= 199 && ur.Max() < 800 && ur.Distinct().Count() > 1, "uppspelningen väntar olika länge (" + string.Join(", ", ur) + " ms)");
+                var alla = new Makrot(); var kv = k(UrklippVal.Klistra, "a=b\tc\nd"); kv.StoppaOmMiss = false; alla.Steg.AddRange(new[] { s, kv, fast }); var text = alla.TillText(); var last = Makrot.FranText(text);
+                kolla(last.TillText() == text && last.Steg[0].SlumpMax == 600 && last.Steg[1].Text == "a=b\tc\nd" && last.Steg[1].Klipp == UrklippVal.Klistra && !last.Steg[1].StoppaOmMiss && last.Steg[2].SlumpMax == 0 && alla.TotalTid == 1100, "urklipp och slumpad paus sparas och läses");
+            }
+            finally { f.Invoke((Action)(() => { try { if (spar != null) Clipboard.SetDataObject(spar, true, 10, 50); else Clipboard.Clear(); } catch { } f.Activate(); tb.Focus(); })); }
         }
 
         // Valen i menyn bredvid Spela upp, i det riktiga huvudfönstret. Stegen skriver a–e i textrutan.

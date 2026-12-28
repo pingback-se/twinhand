@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.6.0 – 2026-12-28
+
+- Urklipp (under "+ Mer"): lägg en text i urklipp, klistra in en text, skriv det som ligger i urklipp, töm urklipp, eller vänta tills det finns text där.
+- Slumpad paus: "+ Paus" kan vänta olika länge varje gång, mellan två tider du väljer.
+- Makron med urklippssteg går inte att öppna i 1.5.0 och äldre. En slumpad paus blir där en vanlig paus med den kortaste tiden.
+
 ## 1.5.0 – 2026-12-28
 
 - Upprepa markerade steg: lägger UPPREPA och SLUT UPPREPA runt en del av makrot. Går att lägga inuti varandra och ihop med OM.

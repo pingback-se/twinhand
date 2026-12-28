@@ -1,6 +1,6 @@
 Gratis Windows-program som spelar in mus och tangentbord och spelar upp det igen – en gång, flera gånger eller tills du stoppar. Se [README](https://github.com/pingback-se/twinhand#readme) och [ändringar](https://github.com/pingback-se/twinhand/blob/main/CHANGELOG.md).
 
-**Nytt i 1.5.0:** under *+ Mer* kan makrot upprepa bara en del av stegen, vänta på och styra fönster (lägg fram, flytta, minimera, maximera, stäng) och öppna program, filer och webbsidor.
+**Nytt i 1.6.0:** makrot kan använda urklipp (klistra in en text, skriva ut det som är kopierat, tömma och vänta på en kopiering) och göra slumpade pauser mellan två tider.
 
 **Ladda ner `Twinhand.exe`** nedan och dubbelklicka – ingen installation, inga administratörsrättigheter.
 

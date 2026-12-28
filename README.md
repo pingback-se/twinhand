@@ -12,6 +12,8 @@
 - **Upprepar en del.** Markera steg och välj *+ Mer → Upprepa markerade steg*, så körs just de stegen flera gånger.
 - **Styr fönster.** Vänta tills ett fönster finns eller är borta, lägg det längst fram, flytta, minimera, maximera eller stäng det. Fönstret väljs med titel, program eller båda.
 - **Öppnar program, filer, mappar och webbsidor.**
+- **Använder urklipp.** Klistra in en färdig text, skriv ut det som är kopierat, töm urklipp eller vänta tills en kopiering är klar. Det som låg i urklipp byts ut.
+- **Slumpade pauser** som blir olika långa varje gång, mellan två tider du väljer.
 - **Spela en del av makrot** med pilen bredvid *Spela upp*: ett visst antal gånger, markerade steg, från eller till markören, ett steg i taget, eller allt och sedan fortsätta spela in.
 - **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
 - **Ruta uppe till vänster** visar hela tiden att det spelas in eller upp, vilket steg det är på och hur du stoppar. Den släpper igenom klick och går att stänga av med *Visa ruta*.
@@ -63,7 +65,7 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 ## In English
 
-Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images on the screen, repeat parts of a macro, wait for and control windows, open programs and files. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
+Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images on the screen, repeat parts of a macro, wait for and control windows, open programs and files, use the clipboard, add random pauses. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
 ## Licens
 
