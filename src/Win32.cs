@@ -114,6 +114,10 @@ namespace Twinhand
             try { return System.Diagnostics.Process.GetProcessById((int)ProcessId(h)).ProcessName; } catch { return ""; }
         }
 
+        // Gör ett fönster osynligt för den som läser skärmen (Windows 10 2004 och senare), så att statusrutan inte skymmer en bild makrot letar efter.
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinitet);
+        public static bool UndantaFranBild(IntPtr h, bool undanta) { return SetWindowDisplayAffinity(h, undanta ? 0x11u : 0u); }
+
         // Lägger ett fönster överst och ger det fokus. Windows nekar annars fokus till ett program som inte själv fick det senaste trycket.
         public static void LaggForst(IntPtr h)
         {

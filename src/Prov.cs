@@ -35,10 +35,11 @@ namespace Twinhand
                 try { PausOchStopp(f, tb, kolla); } catch (Exception e) { kolla(false, "paus: " + e.Message); }
                 try { StoppaInspelning(f, tb, kolla); } catch (Exception e) { kolla(false, "stoppa inspelning: " + e.Message); }
                 try { Spelmenyn(f, tb, kolla); } catch (Exception e) { kolla(false, "spelmenyn: " + e.Message); }
+                try { Bilder(f, tb, kolla); } catch (Exception e) { kolla(false, "bilder: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
-            var slut = DateTime.UtcNow.AddSeconds(60);
+            var slut = DateTime.UtcNow.AddSeconds(90);
             while (arbete.IsAlive && DateTime.UtcNow < slut) { Application.DoEvents(); Thread.Sleep(5); }
             if (arbete.IsAlive) kolla(false, "självtestet tog för lång tid");
             f.Close();
@@ -229,6 +230,88 @@ namespace Twinhand
             kolla(vk == "A2d,43d,43u,A2u,58d,58u", "Ctrl+C är helt i inspelningen och Ctrl+Q är inte med (" + vk + ")");
             kolla(lackt == 0, "Ctrl+Q når inte programmet i förgrunden (" + lackt + ")");
             Thread.Sleep(300);
+        }
+
+        // Ett mönster med många färger, så att det bara finns på ett ställe på skärmen.
+        static Bitmap Monster(int ljusare)
+        {
+            var b = new Bitmap(60, 40);
+            for (int y = 0; y < 40; y++) for (int x = 0; x < 60; x++) b.SetPixel(x, y, Color.FromArgb((x * 37 + y * 11) % 240 + ljusare, (x * 13 + y * 53) % 240 + ljusare, (x * y * 7) % 240 + ljusare));
+            return b;
+        }
+
+        // Hitta bild och Om bild finns, mot ett riktigt fönster på skärmen.
+        static void Bilder(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            PictureBox pb = null; int klick = 0; Rectangle r = Rectangle.Empty; Ruta ruta = null; Huvudfonster h = null;
+            f.Invoke((Action)(() =>
+            {
+                pb = new PictureBox { Location = new Point(250, 72), Size = new Size(60, 40), Image = Monster(0) }; pb.Click += delegate { klick++; };
+                f.Controls.Add(pb); f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); f.Refresh(); r = pb.RectangleToScreen(pb.ClientRectangle);
+            }));
+            Thread.Sleep(300);
+            var del = new Rectangle(r.X + 10, r.Y + 8, 30, 20); var mall = BildMall.FranSkarm(del);
+            Action<Action> ui = a => { f.Invoke(a); f.Invoke((Action)(() => f.Refresh())); Thread.Sleep(150); };
+            Func<string, Steg> text = t => new Steg { Typ = StegTyp.Text, Text = t };
+            Func<bool, Steg> om = inte => new Steg { Typ = StegTyp.OmBild, Bild = mall, Tolerans = 0, Inte = inte };
+            Func<Steg> annars = () => new Steg { Typ = StegTyp.Annars }, slut = () => new Steg { Typ = StegTyp.SlutOm };
+            var u = new Uppspelare(); string fel = null; u.Klar += (s, e) => fel = e;
+            Func<Steg[], string> kor = steg => { f.Invoke((Action)(() => { tb.Clear(); tb.Focus(); })); var m = new Makrot(); m.Steg.AddRange(steg); u.KorNu(m); Thread.Sleep(150); return (string)tb.Invoke((Func<string>)(() => tb.Text)); };
+
+            using (var sk = new Skarm())
+            {
+                var ur = Stopwatch.StartNew(); var t = sk.Hitta(mall, 0, Rectangle.Empty); ur.Stop();
+                var utanfor = sk.Hitta(mall, 0, new Rectangle(r.X, r.Y, 30, 40));
+                kolla(t == del && utanfor == null, "bilden hittas på rätt plats, och inte utanför valt område (" + t + ", " + ur.ElapsedMilliseconds + " ms)");
+                ui(() => pb.Image = Monster(6));
+                kolla(sk.Hitta(mall, 0, Rectangle.Empty) == null && sk.Hitta(mall, 10, Rectangle.Empty) == del, "färgskillnaden styr hur lika bilden måste vara");
+                ui(() => pb.Image = Monster(0));
+            }
+
+            var ja = kor(new[] { om(false), text("ja"), annars(), text("nej"), slut(), text("!") });
+            var nastlad = kor(new[] { om(false), om(true), text("x"), annars(), text("y"), slut(), annars(), text("z"), slut(), text("!") });
+            ui(() => pb.Visible = false);
+            var nej = kor(new[] { om(false), text("ja"), annars(), text("nej"), slut(), text("!") });
+            var inteFinns = kor(new[] { om(true), text("borta"), slut(), om(false), text("x"), slut(), text("!") });
+            kolla(ja == "ja!" && nej == "nej!" && inteFinns == "borta!" && nastlad == "y!", "om / annars / slut om, även inuti varandra (" + ja + ", " + nej + ", " + inteFinns + ", " + nastlad + ")");
+
+            var hitta = new Steg { Typ = StegTyp.HittaBild, Bild = mall, Tolerans = 0, VantaMax = 400, BildMus = BildMus.Klicka, Rad = 1 };
+            var miss = kor(new[] { hitta, text("x") }); bool stoppade = miss == "" && fel != null;
+            hitta.StoppaOmMiss = false; var vidare = kor(new[] { hitta, text("x") });
+            kolla(stoppade && vidare == "x" && fel == null, "hittas bilden inte stoppas makrot, eller fortsätter om man valt det");
+            var visare = new Thread(() => { Thread.Sleep(700); f.Invoke((Action)(() => pb.Visible = true)); }); visare.Start();
+            hitta.VantaMax = 5000; hitta.StoppaOmMiss = true; var vantat = kor(new[] { hitta, text("x") }); visare.Join(); Thread.Sleep(200);
+            kolla(vantat == "x" && klick == 1 && fel == null, "väntar in bilden och klickar på den (" + klick + ")");
+
+            var alla = new Makrot(); hitta.Omrade = new Rectangle(-10, 5, 300, 200); alla.Steg.AddRange(new[] { hitta, om(true), annars(), slut() });
+            var skrivet = alla.TillText(); var last = Makrot.FranText(skrivet); int felrad; last.Block(out felrad);
+            kolla(last.TillText() == skrivet && last.Steg[0].Omrade == hitta.Omrade && last.Steg[0].BildMus == BildMus.Klicka && last.Steg[1].Inte && last.Steg[0].Bild.W == 30 && felrad == -1, "bildsteg sparas och läses");
+            last.Steg.RemoveAt(3); last.Block(out felrad); int utanSlut = felrad; last.Steg.RemoveAt(1); last.Block(out felrad);
+            kolla(utanSlut == 1 && felrad == 1, "saknat SLUT OM och löst ANNARS upptäcks (" + utanSlut + ", " + felrad + ")");
+
+            // Redigeringen i det riktiga fönstret, och steg för steg genom rätt gren.
+            string rader = null, kvar = null;
+            f.Invoke((Action)(() =>
+            {
+                h = new Huvudfonster(); h.Show(); h.ProvaVisaRuta(true); h.StegNu.Add(text("a")); h.StegNu.Add(text("b"));
+                h.ProvaInfogaBild(om(true), true, 0); rader = string.Join(",", h.StegNu.Select(s => s.Typ)) + "/" + h.MarkorNu;
+                f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); h.ProvaSpelMeny(4, 1, 0);
+            }));
+            VantaTills(() => !h.SpelarUpp, 4000); Thread.Sleep(200);
+            int gren = (int)f.Invoke((Func<int>)(() => h.MarkorNu));
+            f.Invoke((Action)(() => { h.ProvaTaBort(3); kvar = string.Join(",", h.StegNu.Select(s => s.Typ)); h.StangUtanFraga(); f.Activate(); }));
+            kolla(rader == "Text,OmBild,Annars,SlutOm,Text/1" && kvar == "Text,Text", "lägga till och ta bort OM (" + rader + " → " + kvar + ")");
+            kolla(gren == 3, "steg för steg går till rätt gren (" + gren + ")");
+
+            // Statusrutan ska inte synas när makrot läser skärmen.
+            Rectangle yta = Rectangle.Empty; ui(() => { ruta = new Ruta(); ruta.ValjSkarm(); yta = new Rectangle(Screen.FromPoint(Cursor.Position).WorkingArea.X + 20, Screen.FromPoint(Cursor.Position).WorkingArea.Y + 20, 60, 30); });
+            var fore = BildMall.FranSkarm(yta); bool undantag = false;
+            ui(() => { undantag = Win32.UndantaFranBild(ruta.Handle, true); ruta.Visa("Prov av rutan", "Prov av rutan", "Prov av rutan", Color.White); }); Thread.Sleep(200);
+            bool osynlig = BildMall.FranSkarm(yta).Px.SequenceEqual(fore.Px);
+            ui(() => Win32.UndantaFranBild(ruta.Handle, false)); Thread.Sleep(200);
+            bool synlig = !BildMall.FranSkarm(yta).Px.SequenceEqual(fore.Px);
+            ui(() => { ruta.Dispose(); f.Controls.Remove(pb); tb.Focus(); });
+            kolla(undantag && osynlig && synlig, "statusrutan skymmer inte det makrot letar efter (" + undantag + ", " + osynlig + ", " + synlig + ")");
         }
 
         // Valen i menyn bredvid Spela upp, i det riktiga huvudfönstret. Stegen skriver a–e i textrutan.

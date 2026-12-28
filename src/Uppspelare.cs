@@ -8,7 +8,8 @@ namespace Twinhand
     public class Uppspelare
     {
         Thread trad;
-        volatile bool stopp, paus;
+        volatile bool stopp, paus, letar;
+        Skarm skarm;
         long egenPlats = long.MinValue; // senaste platsen makrot flyttade musen till
         readonly HashSet<int> nereTangenter = new HashSet<int>();
         readonly HashSet<Knapp> nereKnappar = new HashSet<Knapp>();
@@ -19,6 +20,8 @@ namespace Twinhand
         public int Upprepa { get; private set; }
         public int AntalSteg { get; private set; }
         public bool Pausad { get { return paus && !stopp && Spelar; } }
+        public bool Letar { get { return letar; } }              // väntar på en bild
+        public bool SenasteVillkor { get; private set; }         // hur det senaste OM-steget föll ut
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
 
@@ -58,32 +61,73 @@ namespace Twinhand
                 fonsterCache.Clear(); missTid.Clear();
                 for (int varv = 1; !stopp && (m.Upprepa == 0 || varv <= m.Upprepa); varv++)
                 {
-                    for (int i = 0; i < m.Steg.Count && !stopp; i++)
+                    var varvtid = System.Diagnostics.Stopwatch.StartNew();
+                    for (int i = 0; i < m.Steg.Count && !stopp; )
                     {
                         var a = Framsteg; if (a != null) a(i, varv);
                         Vanta(m.Steg[i].Fordrojning / m.Hastighet);
                         if (stopp) break;
-                        Utfor(m.Steg[i], m.FoljFonster);
+                        bool sant = true;
+                        if (m.Steg[i].ArBild) SenasteVillkor = sant = LetaBild(m.Steg[i]);
+                        else Utfor(m.Steg[i], m.FoljFonster);
+                        i = m.Nasta(i, sant);
                     }
-                    if (m.Upprepa == 0 && m.TotalTid < 10) Vanta(10); // ett tomt makro i oändlig loop får inte låsa datorn
+                    if (m.Upprepa == 0 && varvtid.ElapsedMilliseconds < 10) Vanta(10); // ett tomt makro i oändlig loop får inte låsa datorn
                 }
             }
             catch (Exception e) { fel = e.Message; }
-            finally { SlappAllt(); }
+            finally { letar = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
             var k = Klar; if (k != null) k(stopp, fel);
             return fel == null;
         }
 
-        void Vanta(double ms)
+        // Letar tills bilden finns (eller är borta, för "INTE") eller tiden är slut. Tiden står stilla under paus.
+        bool LetaBild(Steg s)
         {
+            if (skarm == null) skarm = new Skarm();
+            var slut = DateTime.UtcNow.AddMilliseconds(s.VantaMax);
+            System.Drawing.Rectangle? r = null; bool sant = false;
+            letar = true;
+            while (!stopp)
+            {
+                r = skarm.Hitta(s.Bild, s.Tolerans, s.Omrade); sant = r.HasValue != s.Inte;
+                if (sant || DateTime.UtcNow >= slut) break;
+                slut += Vanta(80);
+            }
+            letar = false;
+            if (stopp) return sant;
+            if (!sant && s.Typ == StegTyp.HittaBild && s.StoppaOmMiss)
+                throw new InvalidOperationException(string.Format(Sprak.S("Bilden på rad {0} hittades inte på skärmen, så makrot stoppades.", "The image on row {0} was not found on the screen, so the macro was stopped."), s.Rad));
+            if (r.HasValue && !s.Inte && s.BildMus != BildMus.Inget)
+            {
+                var plats = new Steg { Typ = StegTyp.Flytta, X = r.Value.X + r.Value.Width / 2, Y = r.Value.Y + r.Value.Height / 2 };
+                Utfor(plats, false);
+                if (s.BildMus != BildMus.Flytta)
+                {
+                    plats.Typ = StegTyp.Musknapp; plats.Knapp = s.BildMus == BildMus.Hogerklicka ? Knapp.Hoger : Knapp.Vanster;
+                    for (int n = s.BildMus == BildMus.Dubbelklicka ? 2 : 1; n > 0 && !stopp; n--)
+                    {
+                        Vanta(40); if (stopp) break;
+                        plats.Upp = false; Utfor(plats, false); Thread.Sleep(40); plats.Upp = true; Utfor(plats, false);
+                    }
+                }
+            }
+            return sant;
+        }
+
+        // Returnerar hur länge det var pausat.
+        TimeSpan Vanta(double ms)
+        {
+            var pausat = TimeSpan.Zero;
             var slut = DateTime.UtcNow.AddMilliseconds(ms);
             while (!stopp)
             {
-                if (paus) slut += VantaUtPaus();
+                if (paus) { var p = VantaUtPaus(); slut += p; pausat += p; }
                 var kvar = (slut - DateTime.UtcNow).TotalMilliseconds;
                 if (kvar <= 0) break;
                 Thread.Sleep((int)Math.Min(kvar, 25));
             }
+            return pausat;
         }
 
         // Står still tills användaren fortsätter eller stoppar. Under pausen hålls inget nere, så att mus och tangentbord är användarens.

@@ -1,6 +1,6 @@
 Gratis Windows-program som spelar in mus och tangentbord och spelar upp det igen – en gång, flera gånger eller tills du stoppar. Se [README](https://github.com/pingback-se/twinhand#readme) och [ändringar](https://github.com/pingback-se/twinhand/blob/main/CHANGELOG.md).
 
-**Nytt i 1.3.0:** pilen bredvid *Spela upp* ger sex sätt att spela: ett visst antal gånger, markerade steg, från markören till slutet, från början till markören, ett steg i taget, eller allt och sedan fortsätta spela in.
+**Nytt i 1.4.0:** makrot kan leta efter en bild på skärmen. *Hitta bild* väntar in en knapp och klickar på den, och *Om bild finns* gör olika saker beroende på om bilden syns eller inte.
 
 **Ladda ner `Twinhand.exe`** nedan och dubbelklicka – ingen installation, inga administratörsrättigheter.
 

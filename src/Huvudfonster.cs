@@ -31,7 +31,7 @@ namespace Twinhand
         bool aterstallEfterSpel;
 
         Knappen inspelning, spela, spelaPil, stopp;
-        ContextMenuStrip spelMeny;
+        ContextMenuStrip spelMeny, bildMeny;
         Action efterSpel;       // körs när uppspelningen gått klart utan att stoppas
         bool laggSist;          // nästa inspelning läggs sist i listan
         NumericUpDown upprepa;
@@ -136,12 +136,7 @@ namespace Twinhand
             upprepa = new NumericUpDown { Minimum = 0, Maximum = 99999, Value = 1, Width = 70, BackColor = Kort, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle };
             upprepa.ValueChanged += delegate { makro.Upprepa = (int)upprepa.Value; andrad = true; UppdateraStatus(); };
             hastighet = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80, BackColor = Kort, ForeColor = Ink, FlatStyle = FlatStyle.Flat, DrawMode = DrawMode.OwnerDrawFixed };
-            hastighet.DrawItem += (s, e) =>
-            {
-                bool vald = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-                using (var b = new SolidBrush(vald ? Color.FromArgb(92, 52, 40) : Kort)) e.Graphics.FillRectangle(b, e.Bounds);
-                if (e.Index >= 0) TextRenderer.DrawText(e.Graphics, hastighet.Items[e.Index].ToString(), hastighet.Font, e.Bounds, Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-            };
+            hastighet.DrawItem += RitaVal;
             foreach (var h in Hastigheter) hastighet.Items.Add(h.ToString("0.##") + "×");
             hastighet.SelectedIndexChanged += delegate { makro.Hastighet = Hastigheter[Math.Max(0, hastighet.SelectedIndex)]; andrad = true; UppdateraStatus(); };
             musrorelser = new CheckBox { Text = Sprak.S("Spela in musrörelser", "Record mouse moves"), Checked = true, AutoSize = true, ForeColor = Ink, Margin = new Padding(18, 3, 0, 0) };
@@ -178,7 +173,18 @@ namespace Twinhand
             {
                 if (e.RowIndex >= makro.Steg.Count) return;
                 var st = makro.Steg[e.RowIndex];
-                e.Value = e.ColumnIndex == 0 ? (object)(e.RowIndex + 1) : e.ColumnIndex == 1 ? (object)st.Fordrojning : st.Beskrivning();
+                e.Value = e.ColumnIndex == 0 ? (object)(e.RowIndex + 1) : e.ColumnIndex == 1 ? (object)st.Fordrojning : new string(' ', 6 * makro.Indrag(e.RowIndex)) + st.Beskrivning();
+            };
+            lista.CellFormatting += (s, e) => { if (e.ColumnIndex == 2 && e.RowIndex >= 0 && e.RowIndex < makro.Steg.Count && makro.Steg[e.RowIndex].ArBlock) e.CellStyle.ForeColor = Bärnsten; };
+            lista.CellPainting += (s, e) =>
+            {
+                if (e.ColumnIndex != 2 || e.RowIndex < 0 || e.RowIndex >= makro.Steg.Count || makro.Steg[e.RowIndex].Bild == null) return;
+                e.Paint(e.CellBounds, DataGridViewPaintParts.All);
+                var m = makro.Steg[e.RowIndex].Bild; double skala = Math.Min(1, Math.Min((e.CellBounds.Height - 5.0) / m.H, 120.0 / m.W));
+                int bw = Math.Max(1, (int)(m.W * skala)), bh = Math.Max(1, (int)(m.H * skala));
+                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                e.Graphics.DrawImage(m.Visning, new Rectangle(e.CellBounds.Right - bw - 10, e.CellBounds.Top + (e.CellBounds.Height - bh) / 2, bw, bh));
+                e.Handled = true;
             };
             lista.CellValuePushed += (s, e) =>
             {
@@ -204,6 +210,13 @@ namespace Twinhand
             var paus = new Knappen(Sprak.S("+ Paus…", "+ Pause…"), Kort, Ink) { Width = 88 };
             var tangent = new Knappen(Sprak.S("+ Tangent…", "+ Key…"), Kort, Ink) { Width = 100 };
             var utanMus = new Knappen(Sprak.S("Ta bort musrörelser", "Remove mouse moves"), Kort, Ink) { Width = 160 };
+            var bild = new Knappen(Sprak.S("+ Bild ▾", "+ Image ▾"), Kort, Ink) { Width = 88 };
+            bildMeny = NyMeny();
+            Action<string, Action> bval = (t, a) => bildMeny.Items.Add(new ToolStripMenuItem(t, null, delegate { a(); }) { ForeColor = Ink });
+            bval(Sprak.S("Hitta bild på skärmen…", "Find image on the screen…"), () => LaggTillBild(StegTyp.HittaBild));
+            bval(Sprak.S("Om bild finns…", "If image is found…"), () => LaggTillBild(StegTyp.OmBild));
+            bval(Sprak.S("Annars", "Else"), LaggTillAnnars);
+            bild.Click += delegate { bildMeny.Show(bild, new Point(0, -2), ToolStripDropDownDirection.AboveRight); };
             taBort.Click += delegate { TaBort(); };
             upp.Click += delegate { Flytta(-1); };
             ned.Click += delegate { Flytta(1); };
@@ -215,7 +228,7 @@ namespace Twinhand
                 int fore = makro.Steg.Count; makro.TaBortMusrorelser();
                 if (makro.Steg.Count != fore) { andrad = true; VisaMakro(); status.Text = string.Format(Sprak.S("{0} musrörelser borttagna – väntetiderna är kvar.", "{0} mouse moves removed – the waiting times are kept."), fore - makro.Steg.Count); }
             };
-            redigera.Controls.AddRange(new Control[] { taBort, upp, ned, text, paus, tangent, utanMus });
+            redigera.Controls.AddRange(new Control[] { taBort, upp, ned, text, paus, tangent, bild, utanMus });
 
             var fot = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Bg, Padding = new Padding(20, 2, 20, 6) };
             status = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Ink };
@@ -243,9 +256,18 @@ namespace Twinhand
             DragDrop += (s, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); if (f != null && f.Length > 0 && FragaSpara()) OppnaFil(f[0]); };
         }
 
+        internal static void RitaVal(object o, DrawItemEventArgs e)
+        {
+            var c = (ComboBox)o; bool vald = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using (var b = new SolidBrush(vald ? Color.FromArgb(92, 52, 40) : Kort)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0) TextRenderer.DrawText(e.Graphics, c.Items[e.Index].ToString(), c.Font, e.Bounds, c.Enabled ? Ink : Mjuk, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        }
+
+        static ContextMenuStrip NyMeny() { return new ContextMenuStrip { BackColor = Kort, ForeColor = Ink, ShowImageMargin = false, Renderer = new ToolStripProfessionalRenderer(new MenyFarger()) { RoundedEdges = false }, Font = new Font("Segoe UI", 9.5f) }; }
+
         void ByggSpelMeny()
         {
-            spelMeny = new ContextMenuStrip { BackColor = Kort, ForeColor = Ink, ShowImageMargin = false, Renderer = new ToolStripProfessionalRenderer(new MenyFarger()) { RoundedEdges = false }, Font = new Font("Segoe UI", 9.5f) };
+            spelMeny = NyMeny();
             string skift = Sprak.S("Skift", "Shift");
             Action<string, string, Action> val = (text, tangent, a) => spelMeny.Items.Add(new ToolStripMenuItem(text, null, delegate { a(); }) { ForeColor = Ink, ShortcutKeyDisplayString = tangent });
             val(Sprak.S("Spela ett visst antal gånger…", "Play a number of times…"), "Ctrl+" + skift + "+F5", SpelaGanger);
@@ -358,6 +380,17 @@ namespace Twinhand
         {
             if (inspelare.Spelar || uppspelare.Spelar) return;
             if (makro.Steg.Count == 0) { Osd.Visa(Sprak.S("Makrot är tomt – spela in något först", "The macro is empty – record something first"), IntPtr.Zero); return; }
+            for (int r = 0; r < makro.Steg.Count; r++) makro.Steg[r].Rad = r + 1;
+            int felRad; makro.Block(out felRad);
+            if (felRad >= 0 && ReferenceEquals(steg, makro.Steg))
+            {
+                VisaFonster(); SattMarkor(felRad);
+                MessageBox.Show(this, string.Format(makro.Steg[felRad].Typ == StegTyp.OmBild ? Sprak.S("OM på rad {0} saknar SLUT OM.", "IF on row {0} has no END IF.") : Sprak.S("{1} på rad {0} hör inte ihop med något OM.", "{1} on row {0} does not belong to an IF."), felRad + 1, makro.Steg[felRad].Beskrivning()), Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            // Statusrutan får inte skymma det makrot letar efter.
+            bool harBild = steg.Any(s => s.ArBild);
+            Win32.UndantaFranBild(ruta.Handle, harBild); Osd.UndantaFranBild(harBild);
             // Utan vakten går det inte att pausa eller stoppa med Ctrl+Q – spela då inte alls.
             try { vakt.Starta(); }
             catch (Exception e) { MessageBox.Show(this, e.Message, Sprak.Namn, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
@@ -387,7 +420,7 @@ namespace Twinhand
                 return;
             }
             var var1 = uppspelare.Upprepa == 1 ? "" : Sprak.S("  ·  varv ", "  ·  run ") + varvNu + (uppspelare.Upprepa > 1 ? Sprak.S(" av ", " of ") + uppspelare.Upprepa : "");
-            var steg = Sprak.S("Steg ", "Step ") + (stegNu + 1) + Sprak.S(" av ", " of ") + uppspelare.AntalSteg + var1;
+            var steg = Sprak.S("Steg ", "Step ") + (stegNu + 1) + Sprak.S(" av ", " of ") + uppspelare.AntalSteg + var1 + (uppspelare.Letar ? Sprak.S("  ·  letar efter bild", "  ·  looking for image") : "");
             if (uppspelare.Pausad) ruta.Visa("❚❚ " + Sprak.S("Pausad", "Paused"), steg, Sprak.S("Ctrl+Skift+Alt+P fortsätter  ·  Ctrl+Q stoppar", "Ctrl+Shift+Alt+P resumes  ·  Ctrl+Q stops"), Ink);
             else ruta.Visa("▶ " + Sprak.S("Spelar upp", "Playing"), steg, Sprak.S("Rör musen för paus  ·  Ctrl+Q stoppar", "Move the mouse to pause  ·  Ctrl+Q stops"), Bärnsten);
         }
@@ -404,6 +437,8 @@ namespace Twinhand
             for (int i = markor; i < markor + antalMarkerade; i++) lista.Rows[i].Selected = true;
             new Action[] { SpelaGanger, SpelaMarkeringen, SpelaFranMarkoren, SpelaTillMarkoren, SpelaSteget, SpelaOchSpelaIn }[val]();
         }
+        internal void ProvaInfogaBild(Steg s, bool medAnnars, int markor) { if (markor >= 0) { VisaMakro(); SattMarkor(markor); } InfogaBild(s, medAnnars); }
+        internal void ProvaTaBort(int rad) { SattMarkor(rad); TaBort(); }
         internal int MarkorNu { get { return Markor(); } }
         internal bool SpelarUpp { get { return uppspelare.Spelar; } }
         internal void ProvaVaxlaInspelning() { VaxlaInspelning(); }
@@ -442,13 +477,14 @@ namespace Twinhand
         void SpelaSteget()
         {
             if (makro.Steg.Count == 0 || inspelare.Spelar || uppspelare.Spelar) return;
-            int i = Markor(), slut = makro.SlutPaEnhet(i);
+            int i = Markor(), slut = makro.SlutPaEnhet(i); makro.Steg[i].Rad = i + 1;
             var steg = makro.Steg.Skip(i).Take(slut - i + 1).Select(s => s.Kopia()).ToList();
             steg[0].Fordrojning = 0; // man har redan väntat själv
             SpelaDel(steg, 1, delegate
             {
-                bool sist = slut + 1 >= makro.Steg.Count;
-                SattMarkor(sist ? 0 : slut + 1);
+                int nasta = slut > i ? slut + 1 : makro.Nasta(i, uppspelare.SenasteVillkor); // efter OM: rätt gren
+                bool sist = nasta >= makro.Steg.Count;
+                SattMarkor(sist ? 0 : nasta);
                 if (sist) Osd.Visa(Sprak.S("Det var sista steget – markören är tillbaka överst", "That was the last step – the cursor is back at the top"), IntPtr.Zero);
             });
         }
@@ -520,6 +556,8 @@ namespace Twinhand
         void TaBort()
         {
             var v = ValdaRader(); if (v.Length == 0) return;
+            // Tas OM eller SLUT OM bort följer resten av paret med. Stegen emellan blir kvar om de inte är markerade.
+            int fel; foreach (var b in makro.Block(out fel)) if (v.Contains(b[0]) || v.Contains(b.Last())) v = v.Union(b).OrderBy(i => i).ToArray();
             foreach (var i in v.Reverse()) makro.Steg.RemoveAt(i);
             andrad = true; VisaMakro();
             if (makro.Steg.Count > 0) { int n = Math.Min(v[0], makro.Steg.Count - 1); lista.ClearSelection(); lista.Rows[n].Selected = true; lista.CurrentCell = lista.Rows[n].Cells[2]; }
@@ -545,6 +583,38 @@ namespace Twinhand
         {
             int vid = Infogning(); makro.Steg.Insert(vid, s); andrad = true; VisaMakro();
             lista.ClearSelection(); lista.Rows[vid].Selected = true; lista.CurrentCell = lista.Rows[vid].Cells[2];
+        }
+
+        void LaggTillBild(StegTyp typ)
+        {
+            var s = new Steg { Typ = typ, Fordrojning = 100, VantaMax = typ == StegTyp.HittaBild ? 10000 : 0, BildMus = typ == StegTyp.HittaBild ? BildMus.Klicka : BildMus.Inget };
+            using (var d = new BildDialog(s, true))
+                if (d.ShowDialog(this) == DialogResult.OK) InfogaBild(s, d.MedAnnars);
+        }
+
+        // Efter ett nytt OM är bara OM-raden markerad: det man spelar in eller lägger till sedan hamnar då inuti.
+        void InfogaBild(Steg s, bool medAnnars)
+        {
+            int vid = Infogning();
+            if (s.Typ == StegTyp.OmBild)
+            {
+                makro.Steg.Insert(Math.Min(vid, makro.Steg.Count), new Steg { Typ = StegTyp.SlutOm });
+                if (medAnnars) makro.Steg.Insert(vid, new Steg { Typ = StegTyp.Annars });
+            }
+            makro.Steg.Insert(vid, s); andrad = true; VisaMakro(); SattMarkor(vid);
+        }
+
+        void LaggTillAnnars()
+        {
+            int vid = Infogning(), fel;
+            makro.Steg.Insert(vid, new Steg { Typ = StegTyp.Annars }); makro.Block(out fel);
+            if (fel == vid || (fel >= 0 && makro.Steg[fel].Typ == StegTyp.Annars))
+            {
+                makro.Steg.RemoveAt(vid);
+                status.Text = Sprak.S("Markera ett steg mellan OM och SLUT OM först. Det får bara finnas ett ANNARS per OM.", "Select a step between IF and END IF first. There can only be one ELSE per IF.");
+                return;
+            }
+            andrad = true; VisaMakro(); SattMarkor(vid);
         }
 
         void LaggTillText()
@@ -595,6 +665,12 @@ namespace Twinhand
             {
                 double sek = Dialoger.Tal(this, Sprak.S("Ändra paus", "Edit pause"), Sprak.S("Sekunder:", "Seconds:"), s.Fordrojning / 1000.0);
                 if (sek >= 0) { s.Fordrojning = (int)Math.Round(sek * 1000); andrad = true; lista.InvalidateRow(i); UppdateraStatus(); }
+            }
+            else if (s.ArBild)
+            {
+                var k = s.Kopia();
+                using (var d = new BildDialog(k, false))
+                    if (d.ShowDialog(this) == DialogResult.OK) { makro.Steg[i] = k; andrad = true; lista.InvalidateRow(i); }
             }
             else if (s.ArMus)
             {
@@ -678,6 +754,14 @@ namespace Twinhand
             Text = text; BackColor = bak; ForeColor = fram; FlatStyle = FlatStyle.Flat; Height = 36; Cursor = Cursors.Hand;
             FlatAppearance.BorderColor = Color.FromArgb(58, 50, 44); FlatAppearance.BorderSize = bak == Huvudfonster.Kort ? 1 : 0;
             Font = new Font("Segoe UI Semibold", 9.5f); Margin = new Padding(0, 0, 8, 0); UseVisualStyleBackColor = false;
+        }
+
+        // Windows ritar avstängda knappar i svart, vilket inte går att läsa mot den mörka bakgrunden.
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e); if (Enabled) return;
+            using (var b = new SolidBrush(Huvudfonster.Kort)) e.Graphics.FillRectangle(b, 1, 1, Width - 2, Height - 2);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(120, 108, 98), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }

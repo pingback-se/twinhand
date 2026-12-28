@@ -8,6 +8,7 @@
 
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
+- **Letar efter en bild på skärmen.** *Hitta bild* väntar tills till exempel en knapp syns och kan klicka på den. *Om bild finns* kör olika steg beroende på om bilden syns eller inte (OM / ANNARS / SLUT OM). Bilden sparas i makrofilen, så klipp inte ut något hemligt.
 - **Spela en del av makrot** med pilen bredvid *Spela upp*: ett visst antal gånger, markerade steg, från eller till markören, ett steg i taget, eller allt och sedan fortsätta spela in.
 - **Rör musen så pausar den.** Du får tillbaka kontrollen direkt. Fortsätt med Ctrl+Skift+Alt+P eller stoppa med Ctrl+Q.
 - **Ruta uppe till vänster** visar hela tiden att det spelas in eller upp, vilket steg det är på och hur du stoppar. Den släpper igenom klick och går att stänga av med *Visa ruta*.

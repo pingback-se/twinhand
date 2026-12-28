@@ -32,9 +32,12 @@ namespace Twinhand
             }
         }
 
+        static bool undanta;
+        public static void UndantaFranBild(bool v) { undanta = v; if (instans != null && !instans.IsDisposed) Win32.UndantaFranBild(instans.Handle, v); }
+
         public static void Visa(string text, IntPtr narFonster, int ms = 1500)
         {
-            if (instans == null || instans.IsDisposed) instans = new Osd();
+            if (instans == null || instans.IsDisposed) { instans = new Osd(); if (undanta) Win32.UndantaFranBild(instans.Handle, true); }
             instans.timer.Interval = ms;
             instans.VisaText(text, narFonster);
         }

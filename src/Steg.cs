@@ -8,7 +8,8 @@ using System.Windows.Forms;
 
 namespace Twinhand
 {
-    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus }
+    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm }
+    public enum BildMus { Inget, Flytta, Klicka, Dubbelklicka, Hogerklicka }
     public enum Knapp { Vanster, Hoger, Mitten, X1, X2 }
 
     // Ett steg i makrot. Fordrojning = väntetid i ms innan steget utförs.
@@ -26,6 +27,12 @@ namespace Twinhand
         public string FProcess = "", FKlass = "", FTitel = ""; public int RelX, RelY; public bool HarFonster;
         // text
         public string Text = "";
+        // bild på skärmen
+        public BildMall Bild; public int Tolerans = 10, VantaMax; public bool Inte, StoppaOmMiss = true; public BildMus BildMus; public System.Drawing.Rectangle Omrade; // tomt = hela skärmen
+        public int Rad; // radnummer i listan, för felmeddelanden
+
+        public bool ArBild { get { return Typ == StegTyp.HittaBild || Typ == StegTyp.OmBild; } }
+        public bool ArBlock { get { return Typ == StegTyp.OmBild || Typ == StegTyp.Annars || Typ == StegTyp.SlutOm; } }
 
         public bool ArMus { get { return Typ == StegTyp.Musknapp || Typ == StegTyp.Flytta || Typ == StegTyp.Hjul; } }
 
@@ -40,8 +47,19 @@ namespace Twinhand
                 case StegTyp.Flytta: return Sprak.S("Flytta musen  ", "Move mouse  ") + Plats();
                 case StegTyp.Hjul: return (Horisontell ? Sprak.S("Rulla i sidled ", "Scroll sideways ") : Sprak.S("Rulla ", "Scroll ")) + (Hjul > 0 ? "▲ " : "▼ ") + Math.Abs(Hjul / 120.0).ToString("0.#") + "  " + Plats();
                 case StegTyp.Text: return Sprak.S("Skriv text  ", "Type text  ") + "\"" + (Text.Length > 60 ? Text.Substring(0, 60) + "…" : Text).Replace("\n", "⏎") + "\"";
+                case StegTyp.HittaBild: return Sprak.S("Hitta bild", "Find image") + BildVal();
+                case StegTyp.OmBild: return Inte ? Sprak.S("OM bilden INTE finns", "IF image is NOT found") + BildVal() : Sprak.S("OM bilden finns", "IF image is found") + BildVal();
+                case StegTyp.Annars: return Sprak.S("ANNARS", "ELSE");
+                case StegTyp.SlutOm: return Sprak.S("SLUT OM", "END IF");
                 default: return Sprak.S("Paus", "Pause");
             }
+        }
+
+        string BildVal()
+        {
+            var t = new[] { "", Sprak.S("  ·  flytta musen dit", "  ·  move the mouse there"), Sprak.S("  ·  klicka", "  ·  click"), Sprak.S("  ·  dubbelklicka", "  ·  double-click"), Sprak.S("  ·  högerklicka", "  ·  right-click") }[Inte ? 0 : (int)BildMus];
+            if (VantaMax > 0) t += Sprak.S("  ·  väntar högst ", "  ·  waits up to ") + (VantaMax / 1000.0).ToString("0.#") + " s";
+            return Omrade.IsEmpty ? t : t + Sprak.S("  ·  del av skärmen", "  ·  part of the screen");
         }
 
         string Plats()
@@ -117,6 +135,45 @@ namespace Twinhand
             return i;
         }
 
+        // Vilket steg som körs efter steget i. sant = hur ett OM-steg föll ut. Kommer man fram till ANNARS är den första grenen klar.
+        public int Nasta(int i, bool sant)
+        {
+            bool om = Steg[i].Typ == StegTyp.OmBild && !sant, annars = Steg[i].Typ == StegTyp.Annars;
+            if (!om && !annars) return i + 1;
+            int djup = 0;
+            for (int j = i + 1; j < Steg.Count; j++)
+            {
+                var t = Steg[j].Typ;
+                if (t == StegTyp.OmBild) djup++;
+                else if (t == StegTyp.SlutOm) { if (djup == 0) return j + 1; djup--; }
+                else if (t == StegTyp.Annars && djup == 0 && om) return j + 1;
+            }
+            return Steg.Count;
+        }
+
+        // OM-, ANNARS- och SLUT OM-raderna som hör ihop, och raden som är fel om något saknas (-1 = inget fel).
+        public List<int[]> Block(out int felRad)
+        {
+            var klara = new List<int[]>(); var oppna = new Stack<List<int>>(); felRad = -1;
+            for (int i = 0; i < Steg.Count; i++)
+            {
+                var t = Steg[i].Typ;
+                if (t == StegTyp.OmBild) oppna.Push(new List<int> { i });
+                else if (t == StegTyp.Annars) { if (oppna.Count == 0 || oppna.Peek().Count > 1) { if (felRad < 0) felRad = i; } else oppna.Peek().Add(i); }
+                else if (t == StegTyp.SlutOm) { if (oppna.Count == 0) { if (felRad < 0) felRad = i; } else { var b = oppna.Pop(); b.Add(i); klara.Add(b.ToArray()); } }
+            }
+            if (oppna.Count > 0 && felRad < 0) felRad = oppna.Peek()[0];
+            return klara;
+        }
+
+        // Hur långt in raden ska ritas i listan.
+        public int Indrag(int rad)
+        {
+            int n = 0;
+            for (int i = 0; i < rad; i++) { if (Steg[i].Typ == StegTyp.OmBild) n++; else if (Steg[i].Typ == StegTyp.SlutOm && n > 0) n--; }
+            return n > 0 && (Steg[rad].Typ == StegTyp.Annars || Steg[rad].Typ == StegTyp.SlutOm) ? n - 1 : n;
+        }
+
         public int TotalTid { get { return Steg.Sum(s => s.Fordrojning); } }
 
         public void TaBortMusrorelser()
@@ -158,6 +215,14 @@ namespace Twinhand
                     case StegTyp.Flytta: b.Append("flytta\t").Append(s.X).Append('\t').Append(s.Y); break;
                     case StegTyp.Hjul: b.Append("hjul\t").Append(s.Hjul).Append('\t').Append(s.Horisontell ? 1 : 0).Append('\t').Append(s.X).Append('\t').Append(s.Y); break;
                     case StegTyp.Text: b.Append("text\t").Append(Fly(s.Text)); break;
+                    case StegTyp.HittaBild:
+                    case StegTyp.OmBild:
+                        b.Append(s.Typ == StegTyp.OmBild ? "ombild" : "hittabild").Append("\tskillnad=").Append(s.Tolerans).Append("\tvanta=").Append(s.VantaMax).Append("\tinte=").Append(s.Inte ? 1 : 0)
+                         .Append("\tstoppa=").Append(s.StoppaOmMiss ? 1 : 0).Append("\tmus=").Append(s.BildMus);
+                        if (!s.Omrade.IsEmpty) b.Append("\tomrade=").Append(s.Omrade.X).Append(',').Append(s.Omrade.Y).Append(',').Append(s.Omrade.Width).Append(',').Append(s.Omrade.Height);
+                        b.Append("\tpng=").Append(Convert.ToBase64String(s.Bild.Png)); break;
+                    case StegTyp.Annars: b.Append("annars"); break;
+                    case StegTyp.SlutOm: b.Append("slutom"); break;
                     default: b.Append("paus"); break;
                 }
                 if (s.ArMus && s.HarFonster)
@@ -200,6 +265,26 @@ namespace Twinhand
                         case "hjul": s.Typ = StegTyp.Hjul; s.Hjul = int.Parse(f[2]); s.Horisontell = f[3] == "1"; s.X = int.Parse(f[4]); s.Y = int.Parse(f[5]); i = 6; break;
                         case "text": s.Typ = StegTyp.Text; s.Text = f.Length > 2 ? Avfly(f[2]) : ""; i = 3; break;
                         case "paus": s.Typ = StegTyp.Paus; break;
+                        case "annars": s.Typ = StegTyp.Annars; break;
+                        case "slutom": s.Typ = StegTyp.SlutOm; break;
+                        case "hittabild": case "ombild":
+                            s.Typ = f[1] == "ombild" ? StegTyp.OmBild : StegTyp.HittaBild;
+                            foreach (var kv in f.Skip(2))
+                            {
+                                var d = kv.Split(new[] { '=' }, 2); if (d.Length < 2) continue;
+                                switch (d[0])
+                                {
+                                    case "skillnad": s.Tolerans = int.Parse(d[1], ci); break;
+                                    case "vanta": s.VantaMax = int.Parse(d[1], ci); break;
+                                    case "inte": s.Inte = d[1] == "1"; break;
+                                    case "stoppa": s.StoppaOmMiss = d[1] == "1"; break;
+                                    case "mus": s.BildMus = (BildMus)Enum.Parse(typeof(BildMus), d[1]); break;
+                                    case "omrade": var o = d[1].Split(',').Select(v => int.Parse(v, ci)).ToArray(); s.Omrade = new System.Drawing.Rectangle(o[0], o[1], o[2], o[3]); break;
+                                    case "png": s.Bild = new BildMall(Convert.FromBase64String(d[1])); break;
+                                }
+                            }
+                            if (s.Bild == null) throw new InvalidDataException(Sprak.S("bilden saknas", "the image is missing"));
+                            i = f.Length; break;
                         default: throw new InvalidDataException(f[1]);
                     }
                     if (f.Length >= i + 6 && f[i] == "fonster")

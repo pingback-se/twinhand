@@ -1,5 +1,12 @@
 # Ändringar
 
+## 1.4.0 – 2026-12-28
+
+- Hitta bild på skärmen: väntar tills bilden syns och kan flytta musen dit, klicka, dubbelklicka eller högerklicka. Hittas den inte stoppas makrot, eller fortsätter om man valt det.
+- Om bild finns, med ANNARS och SLUT OM. Går att vända (INTE) och att lägga inuti varandra.
+- För båda: tillåten färgskillnad, längsta väntetid, hela skärmen eller en del, och en knapp som provar direkt.
+- Makron med bildsteg går inte att öppna i 1.3.0 och äldre.
+
 ## 1.3.0 – 2026-12-28
 
 - Meny bredvid Spela upp: spela ett visst antal gånger, markerade steg, från markören till slutet, från början till markören, steget vid markören och gå till nästa, eller allt och fortsätt sedan spela in.
