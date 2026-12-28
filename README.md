@@ -9,6 +9,8 @@
 - **Spela in** klick, tangenttryck, musrörelser och rullhjul med ett kortkommando.
 - **Spela upp** en gång, flera gånger eller tills du stoppar, i 0,25–10 gångers hastighet.
 - **Letar efter en bild på skärmen.** *Hitta bild* väntar tills till exempel en knapp syns och kan klicka på den. *Om bild finns* kör olika steg beroende på om bilden syns eller inte (OM / ANNARS / SLUT OM). Bilden sparas i makrofilen, så klipp inte ut något hemligt.
+- **Känner av en färg.** *Vänta på färg* går vidare när en punkt på skärmen får rätt färg, till exempel när en lampa blir grön. *Om färg* kör olika steg beroende på färgen.
+- **Kör andra makron.** Dela upp arbetet i flera makrofiler och kör dem från ett. Ligger filerna i samma mapp hittas de även om mappen flyttas.
 - **Upprepar en del.** Markera steg och välj *+ Mer → Upprepa markerade steg*, så körs just de stegen flera gånger.
 - **Styr fönster.** Vänta tills ett fönster finns eller är borta, lägg det längst fram, flytta, minimera, maximera eller stäng det. Fönstret väljs med titel, program eller båda.
 - **Öppnar program, filer, mappar och webbsidor.**
@@ -65,7 +67,7 @@ Twinhand skickar ingenting över nätet. Inspelningar sparas bara där du själv
 
 ## In English
 
-Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images on the screen, repeat parts of a macro, wait for and control windows, open programs and files, use the clipboard, add random pauses. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
+Twinhand records mouse and keyboard input and plays it back – once, many times or until stopped, at 0.25–10× speed. Clicks follow their window if it has moved. Find images and colours on the screen, run other macros, repeat parts of a macro, wait for and control windows, open programs and files, use the clipboard, add random pauses. Edit steps, add text/pauses/key combos, save macros as plain text. Moving the mouse pauses playback, Ctrl+Q stops recording and playback. Hotkeys Ctrl+Shift+Alt+R/P/S. Free, MIT licensed, no network access.
 
 ## Licens
 

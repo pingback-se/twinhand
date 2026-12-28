@@ -8,7 +8,9 @@ namespace Twinhand
     public class Uppspelare
     {
         Thread trad;
-        volatile bool stopp, paus, letar, vantarFonster, vantarUrklipp;
+        volatile bool stopp, paus, letar, vantarFonster, vantarUrklipp, vantarFarg;
+        volatile string delmakro;
+        readonly Dictionary<string, Makrot> makron = new Dictionary<string, Makrot>(StringComparer.OrdinalIgnoreCase); // andra makron som körs, inlästa innan något spelas
         readonly Random slump = new Random();
         Skarm skarm;
         long egenPlats = long.MinValue; // senaste platsen makrot flyttade musen till
@@ -24,6 +26,8 @@ namespace Twinhand
         public bool Letar { get { return letar; } }              // väntar på en bild
         public bool VantarFonster { get { return vantarFonster; } }
         public bool VantarUrklipp { get { return vantarUrklipp; } }
+        public bool VantarFarg { get { return vantarFarg; } }
+        public string Delmakro { get { return delmakro; } }      // namnet på makrot som körs inuti det här, annars null
         public bool SenasteVillkor { get; private set; }         // hur det senaste OM-steget föll ut
         public event Action<int, int> Framsteg;     // steg, varv (från 1)
         public event Action<bool, string> Klar;     // stoppad av användaren, felmeddelande (null = inget fel)
@@ -31,7 +35,7 @@ namespace Twinhand
         public void Starta(Makrot m)
         {
             if (Spelar) return;
-            var kopia = new Makrot { Upprepa = m.Upprepa, Hastighet = m.Hastighet <= 0 ? 1 : m.Hastighet, FoljFonster = m.FoljFonster };
+            var kopia = new Makrot { Upprepa = m.Upprepa, Hastighet = m.Hastighet <= 0 ? 1 : m.Hastighet, FoljFonster = m.FoljFonster, Mapp = m.Mapp };
             foreach (var s in m.Steg) kopia.Steg.Add(s.Kopia());
             stopp = paus = false; Upprepa = kopia.Upprepa; AntalSteg = kopia.Steg.Count;
             trad = new Thread(() => { VantaPaStart(); Kor(kopia); }) { IsBackground = true, Name = "Uppspelning" };
@@ -62,35 +66,111 @@ namespace Twinhand
             string fel = null;
             try
             {
-                fonsterCache.Clear(); missTid.Clear();
+                fonsterCache.Clear(); missTid.Clear(); makron.Clear();
+                LasMakron(m, new List<string>());
                 for (int varv = 1; !stopp && (m.Upprepa == 0 || varv <= m.Upprepa); varv++)
                 {
                     var varvtid = System.Diagnostics.Stopwatch.StartNew();
-                    var kvar = new Dictionary<int, int>(); // varv kvar för varje UPPREPA, räknat med det som pågår
-                    for (int i = 0; i < m.Steg.Count && !stopp; )
-                    {
-                        var a = Framsteg; if (a != null) a(i, varv);
-                        Vanta(m.Steg[i].Vantetid(slump) / m.Hastighet);
-                        if (stopp) break;
-                        bool sant = true;
-                        if (m.Steg[i].ArBild) SenasteVillkor = sant = LetaBild(m.Steg[i]);
-                        else Utfor(m.Steg[i], m.FoljFonster);
-                        if (stopp) break;
-                        if (m.Steg[i].Typ == StegTyp.Upprepa) kvar[i] = m.Steg[i].Antal;
-                        else if (m.Steg[i].Typ == StegTyp.SlutUpprepa)
-                        {
-                            int start = m.UpprepaStart(i), n;
-                            if (start >= 0 && kvar.TryGetValue(start, out n) && n > 1) { kvar[start] = n - 1; i = start + 1; continue; }
-                        }
-                        i = m.Nasta(i, sant);
-                    }
+                    SpelaVarv(m, varv, true);
                     if (m.Upprepa == 0 && varvtid.ElapsedMilliseconds < 10) Vanta(10); // ett tomt makro i oändlig loop får inte låsa datorn
                 }
             }
             catch (Exception e) { fel = e.Message; }
-            finally { letar = vantarFonster = vantarUrklipp = false; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
+            finally { letar = vantarFonster = vantarUrklipp = vantarFarg = false; delmakro = null; SlappAllt(); if (skarm != null) { skarm.Dispose(); skarm = null; } }
             var k = Klar; if (k != null) k(stopp, fel);
             return fel == null;
+        }
+
+        void SpelaVarv(Makrot m, int varv, bool huvud)
+        {
+            var kvar = new Dictionary<int, int>(); // varv kvar för varje UPPREPA, räknat med det som pågår
+            for (int i = 0; i < m.Steg.Count && !stopp; )
+            {
+                var a = Framsteg; if (huvud && a != null) a(i, varv);
+                Vanta(m.Steg[i].Vantetid(slump) / m.Hastighet);
+                if (stopp) break;
+                bool sant = true;
+                if (m.Steg[i].ArBild) SenasteVillkor = sant = LetaBild(m.Steg[i]);
+                else if (m.Steg[i].ArFarg) SenasteVillkor = sant = LetaFarg(m.Steg[i], m.FoljFonster);
+                else if (m.Steg[i].Typ == StegTyp.KorMakro) KorMakro(m.Steg[i], m.Mapp);
+                else Utfor(m.Steg[i], m.FoljFonster);
+                if (stopp) break;
+                if (m.Steg[i].Typ == StegTyp.Upprepa) kvar[i] = m.Steg[i].Antal;
+                else if (m.Steg[i].Typ == StegTyp.SlutUpprepa)
+                {
+                    int start = m.UpprepaStart(i), n;
+                    if (start >= 0 && kvar.TryGetValue(start, out n) && n > 1) { kvar[start] = n - 1; i = start + 1; continue; }
+                }
+                i = m.Nasta(i, sant);
+            }
+        }
+
+        // Var makrofilen finns. Ligger den inte kvar där den låg provas samma namn i mappen bredvid makrot som kör den.
+        static string Makrofil(string namn, string mapp)
+        {
+            namn = Environment.ExpandEnvironmentVariables(namn);
+            try
+            {
+                var fil = System.IO.Path.GetFullPath(System.IO.Path.Combine(mapp ?? "", namn));
+                if (System.IO.File.Exists(fil) || mapp == null) return fil;
+                var bredvid = System.IO.Path.Combine(mapp, System.IO.Path.GetFileName(namn));
+                return System.IO.File.Exists(bredvid) ? bredvid : fil;
+            }
+            catch (Exception e) { if (e is ArgumentException || e is NotSupportedException || e is System.IO.PathTooLongException) return namn; throw; }
+        }
+
+        // Läser in alla makron som ska köras innan något spelas, så att ett fel inte upptäcks mitt i. vag = makrona som just nu kör varandra.
+        void LasMakron(Makrot m, List<string> vag)
+        {
+            foreach (var s in m.Steg)
+            {
+                if (s.Typ != StegTyp.KorMakro) continue;
+                var fil = Makrofil(s.Text, m.Mapp); var namn = System.IO.Path.GetFileNameWithoutExtension(s.Text);
+                if (vag.Exists(v => string.Equals(v, fil, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException(string.Format(Sprak.S("Makrot \"{0}\" kör sig självt, direkt eller genom ett annat makro. Då skulle det aldrig ta slut.", "The macro \"{0}\" runs itself, directly or through another macro. It would never end."), namn));
+                if (makron.ContainsKey(fil)) continue;
+                Makrot del; int rad;
+                try { del = Makrot.Oppna(fil); }
+                catch (Exception e) { throw new InvalidOperationException(string.Format(Sprak.S("Rad {0}: makrot \"{1}\" gick inte att öppna. ", "Row {0}: the macro \"{1}\" could not be opened. "), s.Rad, namn) + e.Message); }
+                var fel = del.BlockFel(out rad); if (fel != null) throw new InvalidOperationException(namn + ": " + fel);
+                for (int i = 0; i < del.Steg.Count; i++) del.Steg[i].Rad = i + 1;
+                if (!(del.Hastighet > 0)) del.Hastighet = 1;
+                vag.Add(fil); LasMakron(del, vag); vag.RemoveAt(vag.Count - 1);
+                makron[fil] = del;
+            }
+        }
+
+        void KorMakro(Steg s, string mapp)
+        {
+            var m = makron[Makrofil(s.Text, mapp)]; var utanfor = delmakro; var namn = System.IO.Path.GetFileNameWithoutExtension(s.Text);
+            delmakro = namn;
+            try { for (int n = 0; n < s.Antal && !stopp; n++) SpelaVarv(m, n + 1, false); }
+            catch (Exception e) { throw new InvalidOperationException(namn + ": " + e.Message); }
+            delmakro = utanfor;
+        }
+
+        // Om punkten har stegets färg just nu. nu = färgen som är där, -1 om punkten ligger utanför skärmen.
+        public bool FargNu(Steg s, bool folj, out int nu)
+        {
+            var p = Position(s, folj); nu = -1;
+            if (!Skarm.Hela.Contains(p.X, p.Y)) return false;
+            using (var b = Skarm.Fota(new System.Drawing.Rectangle(p.X, p.Y, 1, 1))) nu = b.GetPixel(0, 0).ToArgb() & 0xFFFFFF;
+            return BildMall.Lika(nu, s.Farg, s.Tolerans);
+        }
+
+        bool LetaFarg(Steg s, bool folj)
+        {
+            var slut = DateTime.UtcNow.AddMilliseconds(s.VantaMax); bool sant = false; int nu = -1;
+            vantarFarg = true;
+            while (!stopp)
+            {
+                sant = FargNu(s, folj, out nu) != s.Inte;
+                if (sant || DateTime.UtcNow >= slut) break;
+                slut += Vanta(40);
+            }
+            vantarFarg = false;
+            if (!sant && !stopp && s.Typ == StegTyp.VantaFarg && s.StoppaOmMiss)
+                throw new InvalidOperationException(string.Format(Sprak.S("Rad {0}: färgen blev inte rätt i tid, så makrot stoppades.", "Row {0}: the colour did not become right in time, so the macro was stopped."), s.Rad) + (nu < 0 ? Sprak.S(" Punkten ligger utanför skärmen.", " The point is outside the screen.") : Sprak.S(" Punkten är nu ", " The point is now ") + Steg.FargNamn(nu) + "."));
+            return sant;
         }
 
         // Letar tills bilden finns (eller är borta, för "INTE") eller tiden är slut. Tiden står stilla under paus.

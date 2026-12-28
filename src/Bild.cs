@@ -62,7 +62,7 @@ namespace Twinhand
             return false;
         }
 
-        static bool Lika(int a, int b, int t)
+        internal static bool Lika(int a, int b, int t)
         {
             if (a == b) return true; if (t == 0) return false;
             int r = ((a >> 16) & 255) - ((b >> 16) & 255), g = ((a >> 8) & 255) - ((b >> 8) & 255), bl = (a & 255) - (b & 255);
@@ -260,21 +260,10 @@ namespace Twinhand
             omradetext.Text = del.Checked && !omrade.IsEmpty ? Sprak.S("Från ", "From ") + omrade.X + ", " + omrade.Y + "  ·  " + omrade.Width + " × " + omrade.Height : "";
         }
 
-        // Gör Twinhands fönster osynliga medan skärmen läses, så att det som ligger bakom syns.
-        void UtanFonster(Action a)
-        {
-            var fonster = Application.OpenForms.Cast<Form>().Where(f => f.Visible && (f == this || f == Owner)).ToArray();
-            foreach (var f in fonster) f.Opacity = 0;
-            try { Vanta(250); a(); }
-            catch (Exception e) { svar.Text = e.Message; }
-            finally { foreach (var f in fonster) f.Opacity = 1; Win32.LaggForst(Handle); }
-        }
-        static void Vanta(int ms) { var slut = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < slut) { Application.DoEvents(); Thread.Sleep(10); } }
-
-        internal void ValjBild() { UtanFonster(() => { Rectangle r; Bitmap b; if (ValjOmrade.Valj(out r, out b)) using (b) mall = BildMall.FranBitmap(b); }); VisaBild(); }
+        internal void ValjBild() { UtanFonster(() => { Rectangle r; Bitmap b; if (ValjOmrade.Valj(out r, out b)) using (b) mall = BildMall.FranBitmap(b); }, svar); VisaBild(); }
         void ValjDel()
         {
-            UtanFonster(() => { Rectangle r; Bitmap b; if (ValjOmrade.Valj(out r, out b)) { b.Dispose(); omrade = r; } });
+            UtanFonster(() => { Rectangle r; Bitmap b; if (ValjOmrade.Valj(out r, out b)) { b.Dispose(); omrade = r; } }, svar);
             if (omrade.IsEmpty) hela.Checked = true;
             VisaOmrade();
         }
@@ -289,7 +278,7 @@ namespace Twinhand
                 ur.Stop();
                 t = r.HasValue ? Sprak.S("Hittades vid ", "Found at ") + r.Value.X + ", " + r.Value.Y + " (" + ur.ElapsedMilliseconds + " ms)" : Sprak.S("Hittades inte på skärmen", "Not found on the screen");
                 if (r.HasValue) using (var ram = new Traffram(r.Value)) { ram.Show(); Vanta(1100); }
-            });
+            }, svar);
             if (t != "") svar.Text = t;
             return svar.Text;
         }

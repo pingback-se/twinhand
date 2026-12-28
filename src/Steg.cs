@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Twinhand
 {
-    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm, Upprepa, SlutUpprepa, Fonster, Oppna, Urklipp }
+    public enum StegTyp { Tangent, Musknapp, Flytta, Hjul, Text, Paus, HittaBild, OmBild, Annars, SlutOm, Upprepa, SlutUpprepa, Fonster, Oppna, Urklipp, VantaFarg, OmFarg, KorMakro }
     public enum UrklippVal { Satt, Klistra, Skriv, Tom, Vanta }
     public enum FonsterVal { Vanta, VantaBorta, Fram, Flytta, Minimera, Maximera, Stang }
     public enum BildMus { Inget, Flytta, Klicka, Dubbelklicka, Hogerklicka }
@@ -37,10 +37,13 @@ namespace Twinhand
         public UrklippVal Klipp; public int SlumpMax;
         public bool Slumpad { get { return SlumpMax > Fordrojning; } }
         public double Vantetid(Random slump) { return Slumpad ? Fordrojning + slump.NextDouble() * (SlumpMax - Fordrojning) : Fordrojning; }
+        public int Farg;        // 0xRRGGBB, för färgstegen. X och Y är punkten och kan följa ett fönster precis som ett klick.
         public int Rad; // radnummer i listan, för felmeddelanden
 
         public bool ArBild { get { return Typ == StegTyp.HittaBild || Typ == StegTyp.OmBild; } }
-        public bool ArBlock { get { return Typ == StegTyp.OmBild || Typ == StegTyp.Annars || Typ == StegTyp.SlutOm || Typ == StegTyp.Upprepa || Typ == StegTyp.SlutUpprepa; } }
+        public bool ArFarg { get { return Typ == StegTyp.VantaFarg || Typ == StegTyp.OmFarg; } }
+        public bool ArOm { get { return Typ == StegTyp.OmBild || Typ == StegTyp.OmFarg; } }
+        public bool ArBlock { get { return ArOm || Typ == StegTyp.Annars || Typ == StegTyp.SlutOm || Typ == StegTyp.Upprepa || Typ == StegTyp.SlutUpprepa; } }
 
         public bool ArMus { get { return Typ == StegTyp.Musknapp || Typ == StegTyp.Flytta || Typ == StegTyp.Hjul; } }
 
@@ -64,9 +67,31 @@ namespace Twinhand
                 case StegTyp.Fonster: return FonsterText();
                 case StegTyp.Oppna: return Sprak.S("Öppna  ", "Open  ") + Kort(Text, 70) + (Argument.Length > 0 ? "  " + Kort(Argument, 50) : "");
                 case StegTyp.Urklipp: return UrklippText();
+                case StegTyp.VantaFarg:
+                case StegTyp.OmFarg: return FargText();
+                case StegTyp.KorMakro: return Sprak.S("Kör makrot  ", "Run macro  ") + Kort(MakroNamn(), 60) + (Antal > 1 ? "  ·  " + Antal + Sprak.S(" gånger", " times") : "");
                 default: return Slumpad ? string.Format(Sprak.S("Paus  ·  slumpas mellan {0:0.##} och {1:0.##} s", "Pause  ·  random between {0:0.##} and {1:0.##} s"), Fordrojning / 1000.0, SlumpMax / 1000.0) : Sprak.S("Paus", "Pause");
             }
         }
+
+        public static string FargNamn(int f) { return "#" + (f & 0xFFFFFF).ToString("X6"); }
+        public static bool LasFarg(string t, out int f) { t = (t ?? "").Trim().TrimStart('#'); f = 0; return t.Length == 6 && int.TryParse(t, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out f); }
+
+        // Gör att platsen räknas från fönstrets hörn. Inget fönster = fast plats på skärmen.
+        public void KopplaFonster(IntPtr h)
+        {
+            Win32.RECT r; HarFonster = Win32.GetWindowRect(h, out r);
+            if (!HarFonster) { FProcess = FKlass = FTitel = ""; RelX = RelY = 0; return; }
+            FProcess = Win32.ProcessNamn(h); FKlass = Win32.Klass(h); FTitel = Win32.Titel(h); RelX = X - r.Left; RelY = Y - r.Top;
+        }
+
+        string FargText()
+        {
+            string f = FargNamn(Farg), t = Typ == StegTyp.OmFarg ? (Inte ? Sprak.S("OM färgen INTE är ", "IF colour is NOT ") : Sprak.S("OM färgen är ", "IF colour is ")) : (Inte ? Sprak.S("Vänta tills färgen inte är ", "Wait until colour is not ") : Sprak.S("Vänta på färgen ", "Wait for colour "));
+            return t + f + Sprak.S("  vid ", "  at ") + Plats() + (VantaMax > 0 ? Sprak.S("  ·  väntar högst ", "  ·  waits up to ") + (VantaMax / 1000.0).ToString("0.#") + " s" : "");
+        }
+
+        string MakroNamn() { try { return System.IO.Path.GetFileNameWithoutExtension(Text); } catch (ArgumentException) { return Text; } }
 
         static string Kort(string t, int max) { return t.Length > max ? t.Substring(0, max) + "…" : t; }
 
@@ -165,6 +190,19 @@ namespace Twinhand
         public double Hastighet = 1.0;   // 2 = dubbelt så snabbt
         public bool FoljFonster = true;  // klick räknas från fönstrets hörn om fönstret finns
 
+        public string Mapp;              // där filen ligger, för makron som kör andra makron
+
+        // Vad som är fel med ett block, eller null.
+        public string BlockFel(out int rad)
+        {
+            Block(out rad); if (rad < 0) return null;
+            var s = Steg[rad]; string t;
+            if (s.ArOm) t = Sprak.S("OM på rad {0} saknar SLUT OM.", "IF on row {0} has no END IF.");
+            else if (s.Typ == StegTyp.Upprepa) t = Sprak.S("UPPREPA på rad {0} saknar SLUT UPPREPA.", "REPEAT on row {0} has no END REPEAT.");
+            else t = Sprak.S("{1} på rad {0} saknar sin början, eller så korsar den ett annat block. Ett OM måste ligga helt inuti eller helt utanför ett UPPREPA.", "{1} on row {0} has no beginning, or it crosses another block. An IF must be completely inside or completely outside a REPEAT.");
+            return string.Format(t, rad + 1, s.Beskrivning());
+        }
+
         public const string Huvud = "# Twinhand 1";
 
         // Sista steget som hör ihop med steget i: tryck och släpp av samma tangenter och knappar är en enhet
@@ -185,20 +223,20 @@ namespace Twinhand
         // Vilket steg som körs efter steget i. sant = hur ett OM-steg föll ut. Kommer man fram till ANNARS är den första grenen klar.
         public int Nasta(int i, bool sant)
         {
-            bool om = Steg[i].Typ == StegTyp.OmBild && !sant, annars = Steg[i].Typ == StegTyp.Annars;
+            bool om = Steg[i].ArOm && !sant, annars = Steg[i].Typ == StegTyp.Annars;
             if (!om && !annars) return i + 1;
             int djup = 0;
             for (int j = i + 1; j < Steg.Count; j++)
             {
                 var t = Steg[j].Typ;
-                if (t == StegTyp.OmBild) djup++;
+                if (Steg[j].ArOm) djup++;
                 else if (t == StegTyp.SlutOm) { if (djup == 0) return j + 1; djup--; }
                 else if (t == StegTyp.Annars && djup == 0 && om) return j + 1;
             }
             return Steg.Count;
         }
 
-        static bool Borjar(StegTyp t) { return t == StegTyp.OmBild || t == StegTyp.Upprepa; }
+        static bool Borjar(StegTyp t) { return t == StegTyp.OmBild || t == StegTyp.OmFarg || t == StegTyp.Upprepa; }
         static bool Slutar(StegTyp t) { return t == StegTyp.SlutOm || t == StegTyp.SlutUpprepa; }
 
         // Raden med UPPREPA som hör till SLUT UPPREPA på raden slut (-1 = finns inte med, till exempel när bara en del spelas).
@@ -224,7 +262,7 @@ namespace Twinhand
                 if (Borjar(t)) { oppna.Push(new List<int> { i }); continue; }
                 if (t != StegTyp.Annars && !Slutar(t)) continue;
                 var b = oppna.Count > 0 ? oppna.Peek() : null;
-                bool passar = b != null && Steg[b[0]].Typ == (t == StegTyp.SlutUpprepa ? StegTyp.Upprepa : StegTyp.OmBild) && (t != StegTyp.Annars || b.Count == 1);
+                bool passar = b != null && Steg[b[0]].ArOm == (t != StegTyp.SlutUpprepa) && (t != StegTyp.Annars || b.Count == 1);
                 if (!passar) { if (felRad < 0) felRad = i; continue; }
                 b.Add(i);
                 if (Slutar(t)) { oppna.Pop(); klara.Add(b.ToArray()); }
@@ -312,9 +350,14 @@ namespace Twinhand
                         if (s.Gor == FonsterVal.Flytta) b.Append("\tplats=").Append(s.X).Append(',').Append(s.Y).Append(',').Append(s.Bredd).Append(',').Append(s.Hojd);
                         break;
                     case StegTyp.Urklipp: b.Append("urklipp\tgor=").Append(s.Klipp).Append("\tvanta=").Append(s.VantaMax).Append("\tstoppa=").Append(s.StoppaOmMiss ? 1 : 0).Append("\ttext=").Append(Fly(s.Text)); break;
+                    case StegTyp.VantaFarg:
+                    case StegTyp.OmFarg:
+                        b.Append(s.Typ == StegTyp.OmFarg ? "omfarg" : "vantafarg").Append('\t').Append(s.X).Append('\t').Append(s.Y).Append('\t').Append(s.Farg.ToString("X6")).Append('\t').Append(s.Tolerans)
+                         .Append('\t').Append(s.VantaMax).Append('\t').Append(s.Inte ? 1 : 0).Append('\t').Append(s.StoppaOmMiss ? 1 : 0); break;
+                    case StegTyp.KorMakro: b.Append("kormakro\t").Append(s.Antal).Append('\t').Append(Fly(s.Text)); break;
                     default: b.Append("paus"); if (s.Slumpad) b.Append('\t').Append(s.SlumpMax); break;
                 }
-                if (s.ArMus && s.HarFonster)
+                if ((s.ArMus || s.ArFarg) && s.HarFonster)
                     b.Append("\tfonster\t").Append(Fly(s.FProcess)).Append('\t').Append(Fly(s.FKlass)).Append('\t').Append(Fly(s.FTitel)).Append('\t').Append(s.RelX).Append('\t').Append(s.RelY);
                 b.Append('\n');
             }
@@ -354,6 +397,11 @@ namespace Twinhand
                         case "hjul": s.Typ = StegTyp.Hjul; s.Hjul = int.Parse(f[2]); s.Horisontell = f[3] == "1"; s.X = int.Parse(f[4]); s.Y = int.Parse(f[5]); i = 6; break;
                         case "text": s.Typ = StegTyp.Text; s.Text = f.Length > 2 ? Avfly(f[2]) : ""; i = 3; break;
                         case "paus": s.Typ = StegTyp.Paus; if (f.Length > 2) { s.SlumpMax = int.Parse(f[2], ci); i = 3; } break;
+                        case "omfarg": case "vantafarg":
+                            s.Typ = f[1] == "omfarg" ? StegTyp.OmFarg : StegTyp.VantaFarg; s.X = int.Parse(f[2], ci); s.Y = int.Parse(f[3], ci);
+                            if (!Twinhand.Steg.LasFarg(f[4], out s.Farg)) throw new InvalidDataException(f[4]);
+                            s.Tolerans = int.Parse(f[5], ci); s.VantaMax = int.Parse(f[6], ci); s.Inte = f[7] == "1"; s.StoppaOmMiss = f[8] == "1"; i = 9; break;
+                        case "kormakro": s.Typ = StegTyp.KorMakro; s.Antal = Math.Max(1, int.Parse(f[2], ci)); s.Text = Avfly(f[3]); i = f.Length; break;
                         case "urklipp":
                             s.Typ = StegTyp.Urklipp;
                             foreach (var kv in f.Skip(2))
@@ -425,7 +473,7 @@ namespace Twinhand
             return m;
         }
 
-        public void Spara(string fil) { File.WriteAllText(fil, TillText(), new UTF8Encoding(false)); }
-        public static Makrot Oppna(string fil) { return FranText(File.ReadAllText(fil, Encoding.UTF8)); }
+        public void Spara(string fil) { File.WriteAllText(fil, TillText(), new UTF8Encoding(false)); Mapp = Path.GetDirectoryName(Path.GetFullPath(fil)); }
+        public static Makrot Oppna(string fil) { var m = FranText(File.ReadAllText(fil, Encoding.UTF8)); m.Mapp = Path.GetDirectoryName(Path.GetFullPath(fil)); return m; }
     }
 }

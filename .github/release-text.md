@@ -1,6 +1,6 @@
 Gratis Windows-program som spelar in mus och tangentbord och spelar upp det igen – en gång, flera gånger eller tills du stoppar. Se [README](https://github.com/pingback-se/twinhand#readme) och [ändringar](https://github.com/pingback-se/twinhand/blob/main/CHANGELOG.md).
 
-**Nytt i 1.6.0:** makrot kan använda urklipp (klistra in en text, skriva ut det som är kopierat, tömma och vänta på en kopiering) och göra slumpade pauser mellan två tider.
+**Nytt i 1.7.0:** makrot kan känna av färgen på en punkt på skärmen (*Vänta på färg* och *Om färg*) och köra andra sparade makron.
 
 **Ladda ner `Twinhand.exe`** nedan och dubbelklicka – ingen installation, inga administratörsrättigheter.
 

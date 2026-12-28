@@ -39,6 +39,8 @@ namespace Twinhand
                 try { Slingor(f, tb, kolla); } catch (Exception e) { kolla(false, "slingor: " + e.Message); }
                 try { FonsterOchProgram(f, tb, kolla); } catch (Exception e) { kolla(false, "fönster: " + e.Message); }
                 try { UrklippOchSlump(f, tb, kolla); } catch (Exception e) { kolla(false, "urklipp: " + e.Message); }
+                try { Farger(f, tb, kolla); } catch (Exception e) { kolla(false, "färg: " + e.Message); }
+                try { AndraMakron(f, tb, kolla); } catch (Exception e) { kolla(false, "andra makron: " + e.Message); }
                 try { Inspelning(f, kolla); } catch (Exception e) { kolla(false, "inspelning: " + e.Message); }
             }) { IsBackground = true };
             arbete.Start();
@@ -404,6 +406,69 @@ namespace Twinhand
             var skrivet = m.TillText(); var last = Makrot.FranText(skrivet);
             kolla(last.TillText() == skrivet && last.Steg[0].FTitel == "a=b\tc" && last.Steg[0].Gor == FonsterVal.Flytta && last.Steg[0].Hojd == 280 && last.Steg[1].Antal == 7 && last.Steg[2].Text == "C:\\ny mapp\\t.txt" && last.Steg[2].Argument == "/a \"b c\"", "de nya stegen sparas och läses");
             f.Invoke((Action)(() => { f.Activate(); tb.Focus(); })); Thread.Sleep(200);
+        }
+
+        // Vänta på färg och Om färg mot en färgad yta i provfönstret, och att välja en punkt med musen.
+        static void Farger(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            Panel yta = null; Point mitt = Point.Empty; string fel;
+            f.Invoke((Action)(() => { yta = new Panel { Location = new Point(250, 72), Size = new Size(60, 40), BackColor = Color.FromArgb(200, 40, 60) }; f.Controls.Add(yta); f.Refresh(); mitt = yta.PointToScreen(new Point(30, 20)); }));
+            Action<Color> farga = c => { f.Invoke((Action)(() => { yta.BackColor = c; yta.Refresh(); })); Thread.Sleep(100); };
+            Func<StegTyp, bool, Steg> steg = (t, inte) => new Steg { Typ = t, X = mitt.X, Y = mitt.Y, Farg = 0xC8283C, Tolerans = 0, Inte = inte, VantaMax = t == StegTyp.VantaFarg ? 400 : 0 };
+            Func<string> gren = () => KorSteg(f, tb, out fel, steg(StegTyp.OmFarg, false), Skriv("röd"), Ny(StegTyp.Annars), Skriv("annan"), Ny(StegTyp.SlutOm), steg(StegTyp.OmFarg, true), Skriv("-inte"), Ny(StegTyp.SlutOm), Skriv("!"));
+            Thread.Sleep(150); var ja = gren(); farga(Color.FromArgb(205, 40, 60)); var nej = gren();
+            int nu; var u = new Uppspelare(); var tolk = steg(StegTyp.OmFarg, false); tolk.Tolerans = 4; bool fyra = u.FargNu(tolk, false, out nu); tolk.Tolerans = 5; bool fem = u.FargNu(tolk, false, out nu);
+            kolla(ja == "röd!" && nej == "annan-inte!" && !fyra && fem && nu == 0xCD283C, "om färg, INTE och tillåten skillnad (" + ja + ", " + nej + ", " + Steg.FargNamn(nu) + ")");
+
+            var miss = KorSteg(f, tb, out fel, steg(StegTyp.VantaFarg, false), Skriv("x")); bool stopp = miss == "" && fel != null && fel.Contains("#CD283C");
+            var utanfor = steg(StegTyp.VantaFarg, false); utanfor.X = Skarm.Hela.Right + 500; utanfor.StoppaOmMiss = false; var vidare = KorSteg(f, tb, out fel, utanfor, Skriv("x"));
+            var tr = new Thread(() => { Thread.Sleep(700); farga(Color.FromArgb(200, 40, 60)); }); tr.Start();
+            var lang = steg(StegTyp.VantaFarg, false); lang.VantaMax = 5000; var ur = Stopwatch.StartNew(); var kom = KorSteg(f, tb, out fel, lang, Skriv("x")); tr.Join();
+            kolla(stopp && vidare == "x" && kom == "x" && fel == null && ur.ElapsedMilliseconds > 600, "väntar på färgen, stoppar eller fortsätter om den inte kommer (" + ur.ElapsedMilliseconds + " ms)");
+
+            var foljer = steg(StegTyp.OmFarg, false); f.Invoke((Action)(() => { foljer.KopplaFonster(f.Handle); f.Location = new Point(f.Left + 90, f.Top + 30); f.Refresh(); })); Thread.Sleep(250);
+            bool med = u.FargNu(foljer, true, out nu), utan = new Uppspelare().FargNu(foljer, false, out nu);
+            kolla(med && !utan, "punkten följer med när fönstret flyttas (" + med + ", " + utan + ")");
+
+            var m = new Makrot(); m.Steg.AddRange(new[] { foljer, Ny(StegTyp.Annars), Upp(2), steg(StegTyp.VantaFarg, true), Ny(StegTyp.SlutUpprepa), Ny(StegTyp.SlutOm) }); var text = m.TillText(); var last = Makrot.FranText(text); int rad;
+            kolla(last.TillText() == text && last.Steg[0].Farg == 0xC8283C && last.Steg[0].HarFonster && last.Steg[0].RelX == foljer.RelX && last.Steg[3].Inte && last.BlockFel(out rad) == null && last.Indrag(3) == 2, "färgsteg sparas och läses");
+
+            // Den riktiga skärmväljaren, med ett klick på färgen.
+            Point vald = Point.Empty, mal = Mitt(yta); int farg = -1; bool klart = false, svar = false;
+            f.BeginInvoke((Action)(() => { svar = ValjPunkt.Valj(out vald, out farg); klart = true; }));
+            Thread.Sleep(900); Win32.SetCursorPos(mal.X, mal.Y); Thread.Sleep(150); Win32.Mus(Win32.MOUSEEVENTF_LEFTDOWN, 0); Win32.Mus(Win32.MOUSEEVENTF_LEFTUP, 0); VantaTills(() => klart, 3000);
+            if (!klart) { Skicka(0x1B, false); Skicka(0x1B, true); VantaTills(() => klart, 2000); }
+            kolla(svar && vald == mal && farg == 0xC8283C, "väljer en punkt på skärmen (" + vald + ", " + Steg.FargNamn(farg) + ")");
+            f.Invoke((Action)(() => { f.Controls.Remove(yta); yta.Dispose(); f.Location = new Point(f.Left - 90, f.Top - 30); f.Activate(); tb.Focus(); })); Thread.Sleep(200);
+        }
+
+        // Makron som kör andra makron, från filer i en egen tillfällig mapp.
+        static void AndraMakron(Form f, TextBox tb, Action<bool, string> kolla)
+        {
+            var mapp = Path.Combine(Path.GetTempPath(), "twinhand-prov-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(mapp);
+            try
+            {
+                Func<string, int, Steg> kor = (n, antal) => new Steg { Typ = StegTyp.KorMakro, Text = Path.Combine(mapp, n), Antal = antal };
+                Action<string, Steg[]> spara = (n, steg) => { var x = new Makrot { Upprepa = 0 }; x.Steg.AddRange(steg); x.Spara(Path.Combine(mapp, n)); };
+                string fel, felInre, felSaknas, felSjalv, felBlock;
+                spara("c.twinhand", new[] { Skriv("c") });
+                spara("b å.twinhand", new[] { Skriv("b"), new Steg { Typ = StegTyp.KorMakro, Text = "c.twinhand", Antal = 2 } }); // bara filnamn: samma mapp
+                var ut = KorSteg(f, tb, out fel, Skriv("a"), Upp(2), kor("b å.twinhand", 2), Ny(StegTyp.SlutUpprepa), Skriv("!"));
+                kolla(ut == "abccbccbccbcc!" && fel == null, "kör andra makron, flera gånger och inuti varandra (" + ut + ")");
+
+                var flyttad = new Makrot { Mapp = mapp, FoljFonster = false }; flyttad.Steg.Add(new Steg { Typ = StegTyp.KorMakro, Text = "C:\\fanns-forut\\c.twinhand", Antal = 1 });
+                f.Invoke((Action)(() => { tb.Clear(); f.Activate(); Win32.SetForegroundWindow(f.Handle); tb.Focus(); })); bool gick = new Uppspelare().KorNu(flyttad); Thread.Sleep(200);
+                kolla(gick && (string)tb.Invoke((Func<string>)(() => tb.Text)) == "c", "hittar makrot i samma mapp om filerna har flyttats");
+
+                var s1 = KorSteg(f, tb, out felSaknas, Skriv("x"), kor("finns-inte.twinhand", 1));
+                spara("x.twinhand", new[] { kor("y.twinhand", 1) }); spara("y.twinhand", new[] { Skriv("y"), kor("x.twinhand", 1) }); var s2 = KorSteg(f, tb, out felSjalv, Skriv("x"), kor("x.twinhand", 1));
+                spara("trasig.twinhand", new[] { Upp(2), Skriv("t") }); var s3 = KorSteg(f, tb, out felBlock, Skriv("x"), kor("trasig.twinhand", 1));
+                spara("inre.twinhand", new[] { Skriv("i"), new Steg { Typ = StegTyp.Fonster, FTitel = "finns-inte-" + Guid.NewGuid() } }); var s4 = KorSteg(f, tb, out felInre, kor("inre.twinhand", 1), Skriv("x"));
+                kolla(s1 + s2 + s3 == "" && felSaknas != null && felSjalv != null && felBlock != null, "saknat makro, makro som kör sig självt och trasigt block stoppas innan något spelas (" + felSjalv + ")");
+                kolla(s4 == "i" && felInre != null && felInre.StartsWith("inre: ") && felInre.Contains(" 2:"), "ett fel inuti säger vilket makro och vilken rad (" + felInre + ")");
+                var m = new Makrot(); m.Steg.Add(kor("b å.twinhand", 3)); var last = Makrot.FranText(m.TillText()); kolla(last.TillText() == m.TillText() && last.Steg[0].Text == m.Steg[0].Text && last.Steg[0].Antal == 3, "kör makro sparas och läses");
+            }
+            finally { try { Directory.Delete(mapp, true); } catch { } }
         }
 
         // Urklippet är användarens: det som låg där läggs tillbaka efteråt.

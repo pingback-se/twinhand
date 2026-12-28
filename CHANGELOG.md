@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.7.0 – 2026-12-28
+
+- Vänta på färg och Om färg (under "+ Bild/färg"): makrot känner av färgen på en punkt på skärmen. Punkten väljs med ett förstoringsglas och följer fönstret om det flyttas. Tillåten färgskillnad, väntetid, INTE och ANNARS fungerar som för bilder.
+- Kör ett annat makro (under "+ Mer"), ett valt antal gånger. Alla makrofiler läses in och kontrolleras innan något spelas, och ett makro som skulle köra sig självt stoppas.
+- Makron med de nya stegen går inte att öppna i 1.6.0 och äldre.
+
 ## 1.6.0 – 2026-12-28
 
 - Urklipp (under "+ Mer"): lägg en text i urklipp, klistra in en text, skriv det som ligger i urklipp, töm urklipp, eller vänta tills det finns text där.

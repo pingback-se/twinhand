@@ -27,6 +27,17 @@ namespace Twinhand
             Controls.Add(ok); Controls.Add(avbryt); AcceptButton = ok; CancelButton = avbryt;
         }
 
+        // Gör Twinhands fönster osynliga medan skärmen läses, så att det som ligger bakom syns.
+        protected void UtanFonster(Action a, Label felrad)
+        {
+            var fonster = Application.OpenForms.Cast<Form>().Where(f => f.Visible && (f == this || f == Owner)).ToArray();
+            foreach (var f in fonster) f.Opacity = 0;
+            try { Vanta(250); a(); }
+            catch (Exception e) { felrad.Text = e.Message; }
+            finally { foreach (var f in fonster) f.Opacity = 1; Win32.LaggForst(Handle); }
+        }
+        protected static void Vanta(int ms) { var slut = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < slut) { Application.DoEvents(); System.Threading.Thread.Sleep(10); } }
+
         protected Label Text2(string t, int x, int y, int w, int h = 20) { var l = new Label { Text = t, Location = new Point(x, y), Size = new Size(w, h), ForeColor = Huvudfonster.Mjuk }; Controls.Add(l); return l; }
         protected Knappen Knapp2(string t, int x, int y, int w, EventHandler e) { var k = new Knappen(t, Huvudfonster.Kort, Huvudfonster.Ink) { Location = new Point(x, y), Width = w }; k.Click += e; Controls.Add(k); return k; }
         protected CheckBox Kryss(string t, int x, int y, bool p) { var c = new CheckBox { Text = t, Location = new Point(x, y), AutoSize = true, Checked = p }; Controls.Add(c); return c; }

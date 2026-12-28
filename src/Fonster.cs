@@ -45,6 +45,17 @@ namespace Twinhand
             return forsta;
         }
 
+        // Översta fönstret under en punkt, utom de som hör till processen utom.
+        public static IntPtr Under(int x, int y, uint utom)
+        {
+            foreach (var h in Synliga())
+            {
+                Win32.RECT r;
+                if (!Win32.IsIconic(h) && Win32.ProcessId(h) != utom && Win32.GetWindowRect(h, out r) && x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom) return h;
+            }
+            return IntPtr.Zero;
+        }
+
         // "Notepad.exe" och "notepad" är samma program.
         public static string Program(string p) { p = (p ?? "").Trim(); return p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p.Substring(0, p.Length - 4) : p; }
 
